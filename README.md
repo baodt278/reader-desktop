@@ -66,3 +66,7 @@ Kiểm tra bộ đọc: `cd src-tauri && cargo test && cargo run --example dump 
 - MOBI/AZW có DRM, AZW3 (KF8) và KFX chưa đọc được. Hình ảnh trong sách chưa hiển thị.
 - RTF dùng phông tiếng Việt cũ (TCVN3/.VnTime, VNI) sẽ ra sai dấu.
 - Hình ảnh trong sách bị bỏ qua.
+
+## Giấy phép
+
+[MIT](LICENSE)
