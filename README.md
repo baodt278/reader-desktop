@@ -2,10 +2,16 @@
 
 Trình đọc sách cho Ubuntu (EPUB, PDF, FB2, MOBI, TXT, RTF), giao diện theo phong cách Claude desktop. Viết bằng Tauri 2 (Rust + WebKitGTK có sẵn của hệ thống) và TypeScript thuần.
 
+![Reader, nền sáng, có mục lục](docs/screenshot-light.png)
+
+![Reader, nền tối](docs/screenshot-dark.png)
+
 ## Cài đặt
 
+Tải file `Reader_<phiên bản>_amd64.deb` ở trang [Releases](https://github.com/baodt278/reader-desktop/releases) rồi cài (Ubuntu 22.04 trở lên, Debian 12, amd64):
+
 ```bash
-sudo apt install ./src-tauri/target/release/bundle/deb/Reader_0.1.2_amd64.deb
+sudo apt install ./Reader_0.1.3_amd64.deb
 ```
 
 Mở "Reader" trong menu ứng dụng hoặc chạy `reader`.
@@ -43,7 +49,22 @@ npm run tauri dev      # chạy app với hot reload
 npm run tauri build    # build bản .deb
 ```
 
-`npm run dev` (cổng 1430) mở được trong trình duyệt thường với backend giả (`src/devmock.ts`); file mẫu đặt trong `dev-samples/`.
+`npm run dev` (cổng 1430) mở được trong trình duyệt thường với backend giả (`src/devmock.ts`); file mẫu đặt trong `dev-samples/`. Thêm `?demo` (và `&theme=dark`, `&notoc`) vào địa chỉ để mở dữ liệu mẫu cố định trong `docs/demo/`, dùng để chụp ảnh màn hình:
+
+```bash
+google-chrome --headless=new --window-size=1440,900 --virtual-time-budget=8000 \
+  --screenshot=docs/screenshot-light.png "http://localhost:1430/?demo&theme=light"
+```
+
+### Phát hành
+
+Tăng số phiên bản ở `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` (phải giống nhau, nếu không apt sẽ bỏ qua bản mới), commit, rồi đẩy tag:
+
+```bash
+git tag v0.1.4 && git push origin v0.1.4
+```
+
+GitHub Actions (`.github/workflows/release.yml`) sẽ kiểm tra số phiên bản khớp tag, chạy test, build `.deb` trên Ubuntu 22.04 và đính kèm vào Release cùng tên (tự tạo nếu chưa có).
 
 Kiểm tra bộ đọc: `cd src-tauri && cargo test && cargo run --example dump -- sach.epub` (dùng được cho mọi định dạng trừ PDF).
 

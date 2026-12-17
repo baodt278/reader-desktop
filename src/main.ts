@@ -113,6 +113,7 @@ function shell() {
     </div>
   </main>
   <aside id="panel">
+    <div class="panel-drag" data-tauri-drag-region></div>
     <header class="panel-head" data-tauri-drag-region>
       <div class="tabs">
         <button id="tab-toc">Mục lục</button>

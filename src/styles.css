@@ -343,7 +343,9 @@ kbd {
 
 /* ---------------------------------------------------------------- panel phải */
 #panel { border-left: 1px solid var(--border); background: var(--bg-main); display: flex; flex-direction: column; min-width: 0; }
-.panel-head { height: 44px; display: flex; align-items: center; gap: 4px; padding: 0 150px 0 10px; flex-shrink: 0; }
+/* hàng trên cùng để trống cho các nút cửa sổ (#winctl), tab nằm ngay bên dưới */
+.panel-drag { height: 44px; flex-shrink: 0; }
+.panel-head { height: 36px; display: flex; align-items: center; gap: 4px; padding: 0 10px; flex-shrink: 0; }
 .tabs { display: flex; gap: 2px; background: var(--hover); border-radius: 9px; padding: 2px; flex-shrink: 0; }
 .tabs button { padding: 4px 10px; border-radius: 7px; font-size: 13px; color: var(--muted); }
 .tabs button.on { background: var(--bg-main); color: var(--text); box-shadow: 0 1px 2px rgba(0, 0, 0, .08); }
