@@ -1,0 +1,947 @@
+import "@fontsource-variable/inter";
+import "@fontsource-variable/literata";
+import "@fontsource-variable/nunito-sans";
+import "@fontsource/be-vietnam-pro/400.css";
+import "@fontsource/be-vietnam-pro/500.css";
+import "@fontsource/be-vietnam-pro/600.css";
+import "@fontsource/be-vietnam-pro/700.css";
+import "./styles.css";
+import "./devmock";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { open } from "@tauri-apps/plugin-dialog";
+import { api } from "./api";
+import { icons } from "./icons";
+import { blockText, countWords, fold } from "./text";
+import type { Block, Book, DirNode, LibEntry, Progress, Settings, Span, Theme } from "./types";
+
+const DEFAULTS: Settings = {
+  folder: "",
+  fontSize: 17,
+  lineHeight: 1.7,
+  width: 720,
+  font: "Nunito Sans Variable",
+  uiFont: "Nunito Sans Variable",
+  align: "left",
+  theme: "auto",
+  sidebar: true,
+  toc: false,
+  expanded: [],
+};
+
+const st = {
+  settings: { ...DEFAULTS } as Settings,
+  lib: [] as LibEntry[],
+  tree: null as DirNode | null,
+  book: null as Book | null,
+  /** số từ trước mỗi khối, theo chương */
+  cum: [] as number[][],
+  chapterStart: [] as number[],
+  totalWords: 1,
+  pos: { chapter: 0, block: 0 } as Progress,
+  loading: false,
+  panel: "toc" as "toc" | "search",
+};
+
+const win = getCurrentWindow();
+const $ = <T extends HTMLElement = HTMLElement>(sel: string) => document.querySelector(sel) as T;
+
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text?: string): HTMLElementTagNameMap[K] {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+// =============================================================== khung giao diện
+
+function shell() {
+  $("#app").innerHTML = `
+  <aside id="sidebar">
+    <div class="side-top" data-tauri-drag-region>
+      <button class="ib" id="b-panel" title="Ẩn sidebar (Ctrl+B)">${icons.panel}</button>
+      <button class="ib" id="b-back" title="Chương trước (←)">${icons.back}</button>
+      <button class="ib" id="b-fwd" title="Chương sau (→)">${icons.forward}</button>
+      <div class="grow" data-tauri-drag-region></div>
+    </div>
+    <nav class="side-nav">
+      <button class="nav-item" id="n-file">${icons.plus}<span>Mở file</span><kbd>Ctrl O</kbd></button>
+      <button class="nav-item" id="n-folder">${icons.folderOpen}<span>Mở thư mục</span></button>
+      <button class="nav-item" id="n-search">${icons.search}<span>Tìm trong sách</span><kbd>Ctrl F</kbd></button>
+      <button class="nav-item" id="n-toc">${icons.toc}<span>Mục lục</span><kbd>T</kbd></button>
+    </nav>
+    <div class="side-scroll">
+      <div id="recent-wrap">
+        <div class="sec-head"><span>Đang đọc</span></div>
+        <div id="recent"></div>
+      </div>
+      <div class="sec-head" style="margin-top:12px">
+        <span id="folder-name" class="ellipsis"></span>
+        <span class="grow"></span>
+        <button class="ib" id="b-refresh" title="Quét lại thư mục">${icons.refresh}</button>
+      </div>
+      <div id="tree"></div>
+    </div>
+    <div class="side-foot">
+      <span class="ellipsis dim" id="folder-path"></span>
+    </div>
+  </aside>
+  <main id="main">
+    <header class="main-head" data-tauri-drag-region>
+      <button class="ib" id="b-side-open" title="Hiện sidebar (Ctrl+B)">${icons.panel}</button>
+      <span class="title" id="title"></span>
+      <div class="grow" data-tauri-drag-region></div>
+      <button class="ib" id="b-aa" title="Cài đặt chữ">${icons.aa}</button>
+      <button class="ib" id="b-toc" title="Mục lục (T)">${icons.toc}</button>
+    </header>
+    <div id="scroller" tabindex="-1">
+      <div id="content"></div>
+    </div>
+    <div id="bottom">
+      <div class="composer">
+        <span class="lead">${icons.search}</span>
+        <input id="search" placeholder="Tìm trong sách…" spellcheck="false" />
+      </div>
+      <div class="status">
+        <span class="it">${icons.folder}<span id="s-folder"></span></span>
+        <span class="it">${icons.book}<span id="s-chapter"></span></span>
+        <span class="grow"></span>
+        <span class="meter"><i id="s-meter"></i></span>
+        <span class="dim" id="s-pct"></span>
+        <button class="it model" id="s-font"></button>
+      </div>
+    </div>
+  </main>
+  <aside id="panel">
+    <header class="panel-head" data-tauri-drag-region>
+      <div class="tabs">
+        <button id="tab-toc">Mục lục</button>
+        <button id="tab-search">Tìm kiếm</button>
+      </div>
+      <div style="flex:1;align-self:stretch" data-tauri-drag-region></div>
+      <button class="ib" id="p-close">${icons.close}</button>
+    </header>
+    <div id="panel-body"></div>
+  </aside>
+  <div id="winctl">
+    <button class="ib" id="w-full" title="Toàn màn hình (F11)">${icons.expand}</button>
+    <button class="circle" id="w-min">${icons.min}</button>
+    <button class="circle" id="w-max">${icons.max}</button>
+    <button class="circle x" id="w-close">${icons.winx}</button>
+  </div>
+  <div id="aa-pop" hidden></div>`;
+  document.body.insertAdjacentHTML(
+    "beforeend",
+    `<div id="toast"></div><div id="drop" hidden>Thả file sách (EPUB, PDF, FB2, MOBI, TXT, RTF) để mở</div>`,
+  );
+}
+
+// =============================================================== hiển thị nội dung
+
+function appendSpans(parent: HTMLElement, spans: Span[]) {
+  for (const s of spans) {
+    let target: HTMLElement = parent;
+    if (s.b) target = target.appendChild(el("strong"));
+    if (s.i) target = target.appendChild(el("em"));
+    s.t.split("\n").forEach((p, idx) => {
+      if (idx > 0) target.append(el("br"));
+      if (p) target.append(document.createTextNode(p));
+    });
+  }
+}
+
+/** Mỗi khối có data-i = chỉ số khối trong chương, dùng để lưu và khôi phục vị trí. */
+function renderBlocks(blocks: Block[]): DocumentFragment {
+  const frag = document.createDocumentFragment();
+  let list: HTMLElement | null = null;
+  let quote: HTMLElement | null = null;
+  blocks.forEach((b, i) => {
+    if (b.k !== "li") list = null;
+    if (b.k !== "q") quote = null;
+    let e: HTMLElement;
+    if (b.k === "h") {
+      e = el(`h${Math.min(4, Math.max(1, b.l ?? 2))}` as "h2");
+      frag.append(e);
+    } else if (b.k === "li") {
+      if (!list) {
+        list = el(b.l ? "ol" : "ul");
+        if (b.l) (list as HTMLOListElement).start = b.l;
+        frag.append(list);
+      }
+      e = list.appendChild(el("li"));
+    } else if (b.k === "q") {
+      if (!quote) quote = frag.appendChild(el("blockquote"));
+      e = quote.appendChild(el("p"));
+    } else {
+      e = frag.appendChild(el(b.k === "pre" ? "pre" : "p"));
+    }
+    e.dataset.i = String(i);
+    appendSpans(e, b.s);
+  });
+  return frag;
+}
+
+// =============================================================== sách & vị trí đọc
+
+const chapters = () => st.book?.chapters ?? [];
+
+function indexBook(book: Book) {
+  st.cum = [];
+  st.chapterStart = [];
+  let total = 0;
+  for (const ch of book.chapters) {
+    st.chapterStart.push(total);
+    const arr: number[] = [];
+    let acc = 0;
+    for (const b of ch.blocks) {
+      arr.push(acc);
+      acc += countWords(blockText(b));
+    }
+    arr.push(acc);
+    st.cum.push(arr);
+    total += acc;
+  }
+  st.totalWords = Math.max(1, total);
+}
+
+function pctOf(p: Progress): number {
+  const c = Math.min(p.chapter, st.cum.length - 1);
+  if (c < 0) return 0;
+  const arr = st.cum[c];
+  // ở khối cuối chương thì tính là đã đọc hết chương
+  const atEnd = p.block >= arr.length - 2;
+  const within = atEnd ? arr[arr.length - 1] : arr[Math.min(p.block, arr.length - 1)];
+  return (st.chapterStart[c] + within) / st.totalWords;
+}
+
+let saveTimer = 0;
+function saveProgress() {
+  if (!st.book) return;
+  clearTimeout(saveTimer);
+  const id = st.book.id;
+  const p: Progress = { ...st.pos, pct: pctOf(st.pos) };
+  const e = st.lib.find((x) => x.id === id);
+  if (e) e.progress = p;
+  saveTimer = window.setTimeout(() => {
+    api.setProgress(id, p).catch(() => {});
+    renderRecent();
+    renderTree();
+  }, 500);
+}
+
+let settingsTimer = 0;
+function saveSettings() {
+  clearTimeout(settingsTimer);
+  settingsTimer = window.setTimeout(() => api.saveSettings(st.settings).catch((e) => toast(String(e))), 300);
+}
+
+// "fb2.zip" chỉ dùng cho cây thư mục; hộp thoại mở file lọc theo phần đuôi cuối nên dùng "zip" thì quá rộng
+const BOOK_EXTS = ["epub", "pdf", "fb2", "fbz", "mobi", "prc", "azw", "txt", "rtf"];
+const BOOK_EXT_RE = /\.(epub|pdf|fb2\.zip|fb2|fbz|mobi|prc|azw|txt|rtf)$/i;
+const isBook = (p: string) => BOOK_EXT_RE.test(p);
+
+async function openPath(path: string, reparse = false) {
+  if (st.loading) return;
+  const lower = path.toLowerCase();
+  if (!isBook(lower)) return toast("Chỉ mở được EPUB, PDF, FB2, MOBI, TXT và RTF");
+  if (!reparse && st.book?.path === path) return;
+  st.loading = true;
+  try {
+    let book: Book | null = null;
+    if (!reparse) {
+      const id = await api.findBook(path);
+      if (id) book = await api.loadBook(id).catch(() => null);
+    }
+    if (!book) {
+      showLoading("Đang mở…");
+      if (!lower.endsWith(".pdf")) {
+        book = await api.importBook(path);
+      } else {
+        const { parsePdf } = await import("./pdf");
+        const data = await api.readFile(path);
+        const parsed = await parsePdf(data, path, (d, t) => showLoading(`Đang đọc PDF… ${d}/${t} trang`));
+        book = await api.saveBook(parsed);
+      }
+    }
+    st.lib = await api.library();
+    setBook(book);
+  } catch (e) {
+    toast(String(e instanceof Error ? e.message : e));
+    renderContent();
+  } finally {
+    st.loading = false;
+  }
+}
+
+async function openEntry(id: string) {
+  try {
+    const book = await api.loadBook(id);
+    st.lib = await api.library();
+    setBook(book);
+  } catch {
+    // bản lưu bị mất: đọc lại từ file gốc
+    const e = st.lib.find((x) => x.id === id);
+    if (e) openPath(e.path, true);
+  }
+}
+
+function setBook(book: Book) {
+  st.book = book;
+  indexBook(book);
+  const p = st.lib.find((e) => e.id === book.id)?.progress;
+  st.pos =
+    p && typeof p === "object" && typeof p.chapter === "number"
+      ? { chapter: Math.min(p.chapter, book.chapters.length - 1), block: p.block ?? 0 }
+      : { chapter: 0, block: 0 };
+  renderAll();
+  restorePosition();
+  saveProgress();
+  $("#scroller").focus({ preventScroll: true });
+}
+
+async function openFileDialog() {
+  const path = await open({
+    multiple: false,
+    defaultPath: st.settings.folder || undefined,
+    filters: [{ name: "Sách", extensions: BOOK_EXTS.flatMap((e) => [e, e.toUpperCase()]) }],
+  });
+  if (typeof path === "string") openPath(path);
+}
+
+async function openFolderDialog() {
+  const path = await open({ directory: true, multiple: false, defaultPath: st.settings.folder || undefined });
+  if (typeof path === "string") {
+    st.settings.folder = path;
+    saveSettings();
+    await loadTree();
+  }
+}
+
+async function loadTree() {
+  try {
+    if (!st.settings.folder) st.settings.folder = await api.defaultDir();
+    st.tree = await api.scanDir(st.settings.folder);
+  } catch (e) {
+    st.tree = null;
+    toast(String(e));
+  }
+  renderTree();
+  renderStatus();
+}
+
+// =============================================================== render
+
+function renderAll() {
+  applySettings();
+  renderRecent();
+  renderTree();
+  renderContent();
+  renderPanel();
+  renderStatus();
+}
+
+function applySettings() {
+  const s = st.settings;
+  const r = document.documentElement.style;
+  r.setProperty("--read-size", `${s.fontSize}px`);
+  r.setProperty("--read-lh", String(s.lineHeight));
+  r.setProperty("--read-w", `${s.width}px`);
+  r.setProperty("--font", `${cssFamily(s.uiFont)}, "Nunito Sans Variable", system-ui, sans-serif`);
+  r.setProperty("--read-font", `${cssFamily(s.font)}, "Nunito Sans Variable", serif`);
+  r.setProperty("--read-align", s.align);
+  document.documentElement.dataset.theme = s.theme;
+  $("#app").classList.toggle("no-side", !s.sidebar);
+  $("#app").classList.toggle("no-panel", !s.toc);
+  $("#s-font").innerHTML = `${icons.aa}<span>${s.fontSize}</span>`;
+}
+
+function percent(p: Progress | null | undefined) {
+  return p && typeof p.pct === "number" ? `${Math.round(p.pct * 100)}%` : "";
+}
+
+function renderRecent() {
+  const box = $("#recent");
+  box.innerHTML = "";
+  const items = st.lib.slice(0, 6);
+  $("#recent-wrap").hidden = items.length === 0;
+  for (const e of items) {
+    const b = el("button", "sess flat" + (e.id === st.book?.id ? " cur" : ""));
+    b.title = e.path;
+    b.append(el("span", "name", e.title), el("span", "pct", percent(e.progress)));
+    const x = el("span", "act");
+    x.innerHTML = icons.close;
+    x.title = "Bỏ khỏi danh sách";
+    x.onclick = async (ev) => {
+      ev.stopPropagation();
+      await api.removeBook(e.id);
+      st.lib = await api.library();
+      renderRecent();
+      renderTree();
+    };
+    b.append(x);
+    b.onclick = () => openEntry(e.id);
+    box.append(b);
+  }
+}
+
+function renderTree() {
+  const box = $("#tree");
+  box.innerHTML = "";
+  const t = st.tree;
+  $("#folder-name").textContent = t ? t.name : "Chưa chọn thư mục";
+  $("#folder-path").textContent = st.settings.folder.replace(/^\/home\/[^/]+/, "~");
+  if (!t) return;
+  if (!t.dirs.length && !t.files.length) {
+    box.append(el("div", "empty", "Không có file sách nào trong thư mục này."));
+    return;
+  }
+  const progressByPath = new Map(st.lib.map((e) => [e.path, e.progress]));
+  const expanded = new Set(st.settings.expanded);
+  const walk = (node: DirNode, depth: number) => {
+    for (const d of node.dirs) {
+      const isOpen = expanded.has(d.path);
+      const b = el("button", "tree-dir" + (isOpen ? " open" : ""));
+      b.style.paddingLeft = `${10 + depth * 16}px`;
+      const chev = el("span", "chev");
+      chev.innerHTML = icons.chevronRight;
+      b.append(chev, el("span", "name", d.name));
+      b.onclick = () => {
+        if (expanded.has(d.path)) expanded.delete(d.path);
+        else expanded.add(d.path);
+        st.settings.expanded = [...expanded];
+        saveSettings();
+        renderTree();
+      };
+      box.append(b);
+      if (isOpen) walk(d, depth + 1);
+    }
+    for (const f of node.files) {
+      const b = el("button", "sess flat tree-file" + (f.path === st.book?.path ? " cur" : ""));
+      b.style.paddingLeft = `${10 + depth * 16 + (depth ? 4 : 0)}px`;
+      b.title = f.name;
+      const ic = el("span", "fic");
+      ic.innerHTML = icons.file;
+      const name = f.name.replace(BOOK_EXT_RE, "");
+      const ext = (BOOK_EXT_RE.exec(f.name)?.[1] ?? "").replace(/\.zip$/i, "");
+      b.append(ic, el("span", "name", name), el("span", "ext", ext), el("span", "pct", percent(progressByPath.get(f.path))));
+      b.onclick = () => openPath(f.path);
+      box.append(b);
+    }
+  };
+  walk(t, 0);
+}
+
+function renderContent() {
+  const c = $("#content");
+  c.innerHTML = "";
+  if (!st.book) {
+    const w = el("div", "welcome");
+    w.append(el("h1", "", "Reader"));
+    w.append(el("p", "", "Chọn một cuốn sách ở cột bên trái, mở file bằng Ctrl+O, hoặc kéo thả file sách vào đây."));
+    if (st.lib[0]) {
+      const e = st.lib[0];
+      const b = el("button", "resume");
+      b.append(el("span", "", "Đọc tiếp: "), el("strong", "", e.title), el("span", "dim", `  ${percent(e.progress)}`));
+      b.onclick = () => openEntry(e.id);
+      w.append(b);
+    }
+    c.append(w);
+    $("#title").textContent = "Reader";
+    return;
+  }
+  const ci = st.pos.chapter;
+  const ch = chapters()[ci];
+  const art = el("article", "article");
+  art.append(renderBlocks(ch.blocks));
+  c.append(art);
+
+  const nav = el("div", "chapter-nav");
+  if (ci > 0) {
+    const prev = el("button", "nav-btn");
+    prev.append(el("span", "dim", "← Chương trước"), el("span", "", chapters()[ci - 1].title));
+    prev.onclick = () => gotoChapter(ci - 1);
+    nav.append(prev);
+  } else nav.append(el("span"));
+  if (ci + 1 < chapters().length) {
+    const next = el("button", "nav-btn right");
+    next.append(el("span", "dim", "Chương sau →"), el("span", "", chapters()[ci + 1].title));
+    next.onclick = () => gotoChapter(ci + 1);
+    nav.append(next);
+  } else nav.append(el("span", "end dim", "Hết sách"));
+  c.append(nav);
+
+  $("#title").innerHTML = "";
+  $("#title").append(el("span", "", st.book.title), el("span", "dim", `  ·  ${ch.title}`));
+  win.setTitle(`${ch.title} — ${st.book.title}`).catch(() => {});
+}
+
+function showLoading(text: string) {
+  const c = $("#content");
+  c.innerHTML = "";
+  const w = el("div", "welcome");
+  const th = el("div", "thinking");
+  th.append(el("span", "spark"), el("span", "shimmer", text));
+  w.append(th);
+  c.append(w);
+}
+
+function renderStatus() {
+  $("#s-folder").textContent = st.tree?.name ?? "";
+  if (!st.book) {
+    $("#s-chapter").textContent = "Chưa mở sách";
+    $("#s-meter").style.width = "0%";
+    $("#s-pct").textContent = "";
+    return;
+  }
+  $("#s-chapter").textContent = `Chương ${st.pos.chapter + 1}/${chapters().length}`;
+  const p = Math.round(pctOf(st.pos) * 100);
+  $("#s-meter").style.width = `${p}%`;
+  $("#s-pct").textContent = `${p}%`;
+}
+
+// ---- panel bên phải: mục lục / tìm kiếm
+
+let searchResults: { c: number; i: number; snip: string }[] = [];
+let lastQuery = "";
+
+function renderPanel() {
+  $("#tab-toc").classList.toggle("on", st.panel === "toc");
+  $("#tab-search").classList.toggle("on", st.panel === "search");
+  const body = $("#panel-body");
+  body.innerHTML = "";
+  if (!st.book) {
+    body.append(el("div", "empty", "Chưa mở sách."));
+    return;
+  }
+  if (st.panel === "toc") {
+    chapters().forEach((ch, i) => {
+      const b = el("button", "toc-item" + (i === st.pos.chapter ? " cur" : ""));
+      b.append(el("span", "num", String(i + 1)), el("span", "name", ch.title));
+      b.onclick = () => gotoChapter(i);
+      body.append(b);
+    });
+    requestAnimationFrame(() => body.querySelector(".cur")?.scrollIntoView({ block: "center" }));
+  } else {
+    if (!lastQuery) {
+      body.append(el("div", "empty", "Gõ từ khóa vào ô tìm kiếm phía dưới rồi bấm Enter. Không phân biệt dấu."));
+      return;
+    }
+    const n = searchResults.length;
+    body.append(el("div", "empty", n ? `${n}${n >= 200 ? "+" : ""} kết quả cho “${lastQuery}”` : `Không tìm thấy “${lastQuery}”`));
+    for (const h of searchResults) {
+      const b = el("button", "hit");
+      b.append(el("span", "where", chapters()[h.c].title), el("span", "snip", h.snip));
+      b.onclick = () => gotoBlock(h.c, h.i, true);
+      body.append(b);
+    }
+  }
+}
+
+function runSearch(q: string) {
+  if (!st.book) return;
+  lastQuery = q.trim();
+  searchResults = [];
+  if (lastQuery) {
+    const fq = fold(lastQuery);
+    outer: for (let c = 0; c < chapters().length; c++) {
+      const blocks = chapters()[c].blocks;
+      for (let i = 0; i < blocks.length; i++) {
+        const text = blockText(blocks[i]).normalize("NFC");
+        const idx = fold(text).indexOf(fq);
+        if (idx >= 0) {
+          const s = Math.max(0, idx - 50);
+          searchResults.push({ c, i, snip: (s > 0 ? "…" : "") + text.slice(s, idx + fq.length + 80) + "…" });
+          if (searchResults.length >= 200) break outer;
+        }
+      }
+    }
+  }
+  st.panel = "search";
+  setPanel(true);
+}
+
+function setPanel(on: boolean) {
+  const keep = st.pos.block;
+  st.settings.toc = on;
+  saveSettings();
+  applySettings();
+  renderPanel();
+  if (st.book) requestAnimationFrame(() => scrollToBlock(keep));
+}
+
+// =============================================================== điều hướng & cuộn
+
+function gotoChapter(c: number) {
+  if (!st.book || c < 0 || c >= chapters().length) return;
+  st.pos = { chapter: c, block: 0 };
+  renderContent();
+  renderPanel();
+  renderStatus();
+  $("#scroller").scrollTop = 0;
+  saveProgress();
+}
+
+function gotoBlock(c: number, i: number, flash = false) {
+  if (!st.book) return;
+  if (c !== st.pos.chapter) {
+    st.pos = { chapter: c, block: i };
+    renderContent();
+    renderPanel();
+  }
+  st.pos.block = i;
+  scrollToBlock(i, flash);
+  renderStatus();
+  saveProgress();
+}
+
+function scrollToBlock(i: number, flash = false) {
+  const e = document.querySelector<HTMLElement>(`#content [data-i="${i}"]`);
+  const sc = $("#scroller");
+  if (!e) {
+    sc.scrollTop = 0;
+    return;
+  }
+  const top = e.getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop;
+  ignoreScroll = true;
+  sc.scrollTop = Math.max(0, top - 24);
+  requestAnimationFrame(() => (ignoreScroll = false));
+  if (flash) e.animate([{ backgroundColor: "var(--flash)" }, { backgroundColor: "transparent" }], { duration: 1800 });
+}
+
+function restorePosition() {
+  requestAnimationFrame(() => scrollToBlock(st.pos.block));
+}
+
+/** Tìm khối đầu tiên đang hiện ở mép trên vùng đọc. */
+function topBlock(): number {
+  const sc = $("#scroller");
+  const items = document.querySelectorAll<HTMLElement>("#content [data-i]");
+  if (!items.length) return 0;
+  // cuộn tới đáy thì coi như đã ở khối cuối
+  if (sc.scrollTop > 0 && sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 4) {
+    return Number(items[items.length - 1].dataset.i);
+  }
+  const limit = sc.getBoundingClientRect().top + 8;
+  let lo = 0;
+  let hi = items.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (items[mid].getBoundingClientRect().bottom <= limit) lo = mid + 1;
+    else hi = mid;
+  }
+  return Number(items[lo].dataset.i);
+}
+
+let scrollRaf = 0;
+let ignoreScroll = false;
+function onScroll() {
+  if (!st.book || scrollRaf || ignoreScroll) return;
+  scrollRaf = requestAnimationFrame(() => {
+    scrollRaf = 0;
+    const b = topBlock();
+    if (b !== st.pos.block) {
+      st.pos.block = b;
+      renderStatus();
+      saveProgress();
+    }
+  });
+}
+
+/** Đổi cài đặt chữ nhưng giữ nguyên đoạn đang đọc. */
+function changeSetting<K extends keyof Settings>(k: K, v: Settings[K]) {
+  const keep = st.pos.block;
+  st.settings[k] = v;
+  saveSettings();
+  applySettings();
+  renderAaPop();
+  if (st.book) requestAnimationFrame(() => scrollToBlock(keep));
+}
+
+// =============================================================== bảng cài đặt chữ
+
+/** Phông đóng gói sẵn trong app (đều có dấu tiếng Việt). */
+const BUILTIN_FONTS: [string, string][] = [
+  ["Nunito Sans Variable", "Nunito Sans"],
+  ["Be Vietnam Pro", "Be Vietnam Pro"],
+  ["Inter Variable", "Inter"],
+  ["Literata Variable", "Literata (có chân)"],
+];
+let systemFonts: string[] = [];
+
+const cssFamily = (f: string) => `"${f.replace(/["\\]/g, "")}"`;
+
+function fontSelect(value: string, onChange: (v: string) => void): HTMLSelectElement {
+  const sel = el("select", "font-sel");
+  const g1 = el("optgroup");
+  g1.label = "Có sẵn trong Reader";
+  for (const [v, l] of BUILTIN_FONTS) {
+    const o = el("option", "", l);
+    o.value = v;
+    o.style.fontFamily = cssFamily(v);
+    g1.append(o);
+  }
+  sel.append(g1);
+  if (systemFonts.length) {
+    const g2 = el("optgroup");
+    g2.label = "Đã cài trên máy";
+    for (const f of systemFonts) {
+      const o = el("option", "", f);
+      o.value = f;
+      g2.append(o);
+    }
+    sel.append(g2);
+  }
+  if (![...sel.options].some((o) => o.value === value)) {
+    const o = el("option", "", `${value} (không tìm thấy)`);
+    o.value = value;
+    sel.prepend(o);
+  }
+  sel.value = value;
+  sel.style.fontFamily = cssFamily(value);
+  sel.onchange = () => onChange(sel.value);
+  return sel;
+}
+
+function renderAaPop() {
+  const pop = $("#aa-pop");
+  if (pop.hidden) return;
+  const s = st.settings;
+  pop.innerHTML = "";
+  const row = (label: string, ...ctrls: HTMLElement[]) => {
+    const r = el("div", "row");
+    r.append(el("span", "lbl", label));
+    const g = el("div", "ctrls");
+    g.append(...ctrls);
+    r.append(g);
+    pop.append(r);
+  };
+  const btn = (text: string, fn: () => void, on = false, cls = "") => {
+    const b = el("button", "seg" + (on ? " on" : "") + (cls ? " " + cls : ""), text);
+    b.onclick = fn;
+    return b;
+  };
+  const stepper = (val: string, dec: () => void, inc: () => void) => {
+    const w = el("div", "stepper");
+    w.append(btn("−", dec), el("span", "val", val), btn("+", inc));
+    return w;
+  };
+  const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
+  const lh = (d: number) => clamp(Math.round((s.lineHeight + d) * 10) / 10, 1.2, 2.4);
+  row("Cỡ chữ", stepper(`${s.fontSize}`, () => changeSetting("fontSize", clamp(s.fontSize - 1, 12, 32)), () => changeSetting("fontSize", clamp(s.fontSize + 1, 12, 32))));
+  row("Giãn dòng", stepper(s.lineHeight.toFixed(1), () => changeSetting("lineHeight", lh(-0.1)), () => changeSetting("lineHeight", lh(0.1))));
+  row("Độ rộng", stepper(`${s.width}`, () => changeSetting("width", clamp(s.width - 40, 480, 1200)), () => changeSetting("width", clamp(s.width + 40, 480, 1200))));
+  row("Phông đọc", fontSelect(s.font, (v) => changeSetting("font", v)));
+  row("Phông giao diện", fontSelect(s.uiFont, (v) => changeSetting("uiFont", v)));
+  row("Căn lề", btn("Trái", () => changeSetting("align", "left"), s.align === "left"), btn("Đều hai bên", () => changeSetting("align", "justify"), s.align === "justify"));
+  const themes: [Theme, string][] = [["auto", "Tự động"], ["light", "Sáng"], ["sepia", "Giấy"], ["dark", "Tối"]];
+  row("Nền", ...themes.map(([t, l]) => btn(l, () => changeSetting("theme", t), s.theme === t)));
+  const reset = el("button", "reset", "Khôi phục mặc định");
+  reset.onclick = () => {
+    st.settings.lineHeight = DEFAULTS.lineHeight;
+    st.settings.width = DEFAULTS.width;
+    st.settings.font = DEFAULTS.font;
+    st.settings.uiFont = DEFAULTS.uiFont;
+    st.settings.align = DEFAULTS.align;
+    st.settings.theme = DEFAULTS.theme;
+    changeSetting("fontSize", DEFAULTS.fontSize);
+  };
+  pop.append(reset);
+}
+
+function toggleAa(anchor: HTMLElement) {
+  const pop = $("#aa-pop");
+  pop.hidden = !pop.hidden;
+  if (pop.hidden) return;
+  renderAaPop();
+  const a = anchor.getBoundingClientRect();
+  const r = pop.getBoundingClientRect();
+  const top = a.bottom + 6 + r.height > innerHeight ? a.top - r.height - 6 : a.bottom + 6;
+  pop.style.top = `${Math.max(8, top)}px`;
+  pop.style.left = `${Math.max(8, Math.min(innerWidth - r.width - 8, a.right - r.width))}px`;
+}
+
+// =============================================================== tiện ích
+
+let toastTimer = 0;
+function toast(msg: string) {
+  const t = $("#toast");
+  t.textContent = msg;
+  t.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => t.classList.remove("show"), 2800);
+}
+
+async function syncMaxIcon() {
+  try {
+    $("#w-max").innerHTML = (await win.isMaximized()) ? icons.restore : icons.max;
+  } catch {
+    /* bỏ qua */
+  }
+}
+
+async function toggleFullscreen() {
+  try {
+    await win.setFullscreen(!(await win.isFullscreen()));
+  } catch (e) {
+    toast(String(e));
+  }
+}
+
+function toggleSidebar() {
+  const keep = st.pos.block;
+  st.settings.sidebar = !st.settings.sidebar;
+  saveSettings();
+  applySettings();
+  if (st.book) requestAnimationFrame(() => scrollToBlock(keep));
+}
+
+function toggleToc() {
+  if (st.settings.toc && st.panel === "toc") return setPanel(false);
+  st.panel = "toc";
+  setPanel(true);
+}
+
+function bind() {
+  const on = (id: string, fn: (e: MouseEvent) => void) => ($(id).onclick = fn);
+  on("#n-file", openFileDialog);
+  on("#n-folder", openFolderDialog);
+  on("#n-search", () => $("#search").focus());
+  on("#n-toc", toggleToc);
+  on("#b-toc", toggleToc);
+  on("#b-panel", toggleSidebar);
+  on("#b-side-open", toggleSidebar);
+  on("#b-back", () => gotoChapter(st.pos.chapter - 1));
+  on("#b-fwd", () => gotoChapter(st.pos.chapter + 1));
+  on("#b-refresh", () => loadTree().then(() => toast("Đã quét lại thư mục")));
+  on("#b-aa", (e) => {
+    e.stopPropagation();
+    toggleAa($("#b-aa"));
+  });
+  on("#s-font", (e) => {
+    e.stopPropagation();
+    toggleAa($("#s-font"));
+  });
+  on("#tab-toc", () => {
+    st.panel = "toc";
+    renderPanel();
+  });
+  on("#tab-search", () => {
+    st.panel = "search";
+    renderPanel();
+  });
+  on("#p-close", () => setPanel(false));
+  on("#w-full", toggleFullscreen);
+  on("#w-min", () => win.minimize());
+  on("#w-max", () => win.toggleMaximize());
+  on("#w-close", () => win.close());
+
+  $("#aa-pop").onclick = (e) => e.stopPropagation();
+  document.addEventListener("click", () => {
+    $("#aa-pop").hidden = true;
+  });
+
+  const search = $("#search") as HTMLInputElement;
+  search.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") runSearch(search.value);
+    if (e.key === "Escape") {
+      search.blur();
+      $("#scroller").focus({ preventScroll: true });
+    }
+    e.stopPropagation();
+  });
+
+  $("#scroller").addEventListener("scroll", onScroll, { passive: true });
+
+  document.addEventListener("keydown", (e) => {
+    const mod = e.ctrlKey || e.metaKey;
+    const k = e.key.toLowerCase();
+    if (e.key === "Escape") {
+      if (!$("#aa-pop").hidden) $("#aa-pop").hidden = true;
+      else if (st.settings.toc) setPanel(false);
+      return;
+    }
+    if (mod && k === "o") {
+      e.preventDefault();
+      openFileDialog();
+    } else if (mod && k === "f") {
+      e.preventDefault();
+      search.focus();
+      search.select();
+    } else if (mod && k === "b") {
+      e.preventDefault();
+      toggleSidebar();
+    } else if (mod && (e.key === "=" || e.key === "+")) {
+      e.preventDefault();
+      changeSetting("fontSize", Math.min(32, st.settings.fontSize + 1));
+    } else if (mod && e.key === "-") {
+      e.preventDefault();
+      changeSetting("fontSize", Math.max(12, st.settings.fontSize - 1));
+    } else if (mod && e.key === "0") {
+      e.preventDefault();
+      changeSetting("fontSize", DEFAULTS.fontSize);
+    } else if (e.key === "F11") {
+      e.preventDefault();
+      toggleFullscreen();
+    } else if (!mod && !e.altKey && e.key === "ArrowLeft") {
+      e.preventDefault();
+      gotoChapter(st.pos.chapter - 1);
+    } else if (!mod && !e.altKey && e.key === "ArrowRight") {
+      e.preventDefault();
+      gotoChapter(st.pos.chapter + 1);
+    } else if (!mod && k === "t") {
+      toggleToc();
+    } else if (["PageDown", "PageUp", " ", "ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) {
+      // đưa phím cuộn về vùng đọc dù focus đang ở đâu
+      const sc = $("#scroller");
+      if (document.activeElement !== sc) sc.focus({ preventScroll: true });
+    }
+  });
+
+  // đóng cửa sổ: ghi vị trí đọc ngay, không chờ hẹn giờ
+  win.onCloseRequested(async () => {
+    clearTimeout(saveTimer);
+    clearTimeout(settingsTimer);
+    if (st.book) await api.setProgress(st.book.id, { ...st.pos, pct: pctOf(st.pos) }).catch(() => {});
+    await api.saveSettings(st.settings).catch(() => {});
+  });
+
+  win.onResized(() => syncMaxIcon());
+  syncMaxIcon();
+
+  getCurrentWebview().onDragDropEvent((ev) => {
+    const p = ev.payload;
+    if (p.type === "enter" || p.type === "over") $("#drop").hidden = false;
+    else if (p.type === "leave") $("#drop").hidden = true;
+    else if (p.type === "drop") {
+      $("#drop").hidden = true;
+      if (p.paths[0]) openPath(p.paths[0]);
+    }
+  });
+}
+
+// =============================================================== khởi động
+
+async function init() {
+  shell();
+  try {
+    st.settings = { ...DEFAULTS, ...(await api.getSettings()) };
+    // cài đặt cũ lưu "serif"/"sans"
+    if (st.settings.font === "serif") st.settings.font = DEFAULTS.font;
+    if (st.settings.font === "sans") st.settings.font = DEFAULTS.uiFont;
+    st.lib = await api.library();
+  } catch (e) {
+    console.error(e);
+  }
+  bind();
+  // phòng khi trình quản lý cửa sổ bỏ qua "maximized" lúc tạo cửa sổ
+  win.isMaximized().then((m) => (m ? undefined : win.maximize())).catch(() => {});
+  renderAll();
+  api.listFonts().then((f) => (systemFonts = f)).catch(() => {});
+  await loadTree();
+  // mở lại cuốn đọc gần nhất, đúng chỗ đang đọc
+  if (st.lib[0]) await openEntry(st.lib[0].id);
+}
+
+init();
+
+if (import.meta.env.DEV) (window as any).__open = openPath;
