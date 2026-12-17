@@ -1,6 +1,8 @@
 # Reader
 
-Trình đọc sách cho Ubuntu (EPUB, PDF, FB2, MOBI, TXT, RTF), giao diện theo phong cách Claude desktop. Viết bằng Tauri 2 (Rust + WebKitGTK có sẵn của hệ thống) và TypeScript thuần.
+Muốn đọc truyện trong giờ làm, nhưng nhìn vào thì trông như đang làm việc với Claude.
+
+Reader là trình đọc sách cho Ubuntu (EPUB, PDF, FB2, MOBI, TXT, RTF), giao diện mô phỏng Claude desktop: cột trái là "phiên làm việc", giữa là nội dung, dưới cùng là ô nhập như khung chat. Viết bằng Tauri 2 (Rust + WebKitGTK có sẵn của hệ thống) và TypeScript thuần, file cài chỉ khoảng 4 MB.
 
 ![Reader, nền sáng, có mục lục](docs/screenshot-light.png)
 
