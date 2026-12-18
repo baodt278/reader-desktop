@@ -37,6 +37,8 @@ export interface Settings {
   /** họ phông cho giao diện */
   uiFont: string;
   align: "left" | "justify";
+  /** chapter: mỗi lần một chương, có nút chương trước/sau; continuous: cuộn liền sang chương kế */
+  scroll: "chapter" | "continuous";
   theme: Theme;
   sidebar: boolean;
   toc: boolean;

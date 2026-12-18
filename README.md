@@ -13,7 +13,7 @@ Reader là trình đọc sách cho Ubuntu (EPUB, PDF, FB2, MOBI, TXT, RTF), giao
 Tải file `Reader_<phiên bản>_amd64.deb` ở trang [Releases](https://github.com/baodt278/reader-desktop/releases) rồi cài (Ubuntu 22.04 trở lên, Debian 12, amd64):
 
 ```bash
-sudo apt install ./Reader_0.1.4_amd64.deb
+sudo apt install ./Reader_0.1.5_amd64.deb
 ```
 
 Mở "Reader" trong menu ứng dụng hoặc chạy `reader`.
@@ -22,10 +22,10 @@ Mở "Reader" trong menu ứng dụng hoặc chạy `reader`.
 
 - **Thư mục sách:** mặc định là `~/Documents`. Cột trái hiện cây thư mục, chỉ gồm các file sách (`.epub`, `.pdf`, `.fb2`, `.fb2.zip`, `.fbz`, `.mobi`, `.prc`, `.azw`, `.txt`, `.rtf`). Đổi thư mục bằng "Mở thư mục", quét lại bằng nút ↻.
 - **Đang đọc:** danh sách sách mở gần đây kèm % đã đọc. Khi mở app, cuốn đọc gần nhất tự mở lại đúng đoạn đang đọc.
-- **Cuộn liền mạch qua các chương:** cuộn hết chương là sang luôn chương sau, kéo lên đầu chương là thấy chương trước. Mục lục, tiêu đề và % tự cập nhật theo chương đang đọc; ←/→ vẫn nhảy chương. Có mục lục ở panel phải (phím `T`). Với TXT/RTF không có mục lục, app tự nhận các dòng kiểu "Chương 12", "Quyển II", "Lời mở đầu"; nếu không có thì chia thành phần ~15.000 ký tự.
+- **Đọc theo chương**, có mục lục ở panel phải (phím `T`). Bảng Aa → "Chuyển chương" chọn **Từng chương** (mặc định, có nút chương trước/sau ở cuối chương) hoặc **Cuộn liền** (cuộn hết chương là sang luôn chương sau, kéo lên là về chương trước). Phím ←/→ nhảy chương ở cả hai chế độ. Với TXT/RTF không có mục lục, app tự nhận các dòng kiểu "Chương 12", "Quyển II", "Lời mở đầu"; nếu không có thì chia thành phần ~15.000 ký tự.
 - **TXT:** tự đoán bảng mã (UTF-8, UTF-16, Windows-1258…) và tự ghép các dòng bị ngắt cứng thành đoạn.
 - **Tìm trong sách**, không phân biệt dấu (Ctrl+F).
-- **Cài đặt chữ** (nút Aa): cỡ chữ, giãn dòng, độ rộng cột, phông có chân/không chân, căn lề, nền Tự động/Sáng/Giấy/Tối. Khi đổi cài đặt, app giữ nguyên đoạn đang đọc.
+- **Cài đặt chữ** (nút Aa): kiểu chuyển chương, cỡ chữ, giãn dòng, độ rộng cột, phông có chân/không chân, căn lề, nền Tự động/Sáng/Giấy/Tối. Khi đổi cài đặt, app giữ nguyên đoạn đang đọc.
 
 ## Phím tắt
 
@@ -63,7 +63,7 @@ google-chrome --headless=new --window-size=1440,900 --virtual-time-budget=8000 \
 Tăng số phiên bản ở `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` (phải giống nhau, nếu không apt sẽ bỏ qua bản mới), commit, rồi đẩy tag:
 
 ```bash
-git tag v0.1.5 && git push origin v0.1.5
+git tag v0.1.6 && git push origin v0.1.6
 ```
 
 GitHub Actions (`.github/workflows/release.yml`) sẽ kiểm tra số phiên bản khớp tag, chạy test, build `.deb` trên Ubuntu 22.04 và đính kèm vào Release cùng tên (tự tạo nếu chưa có).

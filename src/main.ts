@@ -23,6 +23,7 @@ const DEFAULTS: Settings = {
   font: "Nunito Sans Variable",
   uiFont: "Nunito Sans Variable",
   align: "left",
+  scroll: "chapter",
   theme: "auto",
   sidebar: true,
   toc: false,
@@ -454,11 +455,33 @@ function renderContent() {
   const ci = st.pos.chapter;
   loaded = { from: ci, to: ci };
   c.append(chapterSection(ci));
-  const end = el("div", "book-end dim", "Hết sách");
-  end.id = "book-end";
-  c.append(end);
-  syncBookEnd();
+  if (continuous()) {
+    const end = el("div", "book-end dim", "Hết sách");
+    end.id = "book-end";
+    c.append(end);
+    syncBookEnd();
+  } else c.append(chapterNav(ci));
   updateTitle();
+}
+
+const continuous = () => st.settings.scroll === "continuous";
+
+/** Nút chương trước / sau ở cuối chương (chế độ đọc từng chương). */
+function chapterNav(ci: number): HTMLElement {
+  const nav = el("div", "chapter-nav");
+  if (ci > 0) {
+    const prev = el("button", "nav-btn");
+    prev.append(el("span", "dim", "← Chương trước"), el("span", "", chapters()[ci - 1].title));
+    prev.onclick = () => gotoChapter(ci - 1);
+    nav.append(prev);
+  } else nav.append(el("span"));
+  if (ci + 1 < chapters().length) {
+    const next = el("button", "nav-btn right");
+    next.append(el("span", "dim", "Chương sau →"), el("span", "", chapters()[ci + 1].title));
+    next.onclick = () => gotoChapter(ci + 1);
+    nav.append(next);
+  } else nav.append(el("span", "end dim", "Hết sách"));
+  return nav;
 }
 
 /** Một chương trong vùng đọc: <section data-ch>, các khối bên trong có data-i. */
@@ -645,7 +668,7 @@ function scrollToBlock(c: number, i: number, flash = false) {
 
 /** Nạp thêm chương trước/sau khi cuộn gần mép, bỏ bớt chương ở xa; giữ nguyên chỗ đang đọc. */
 function fillChapters() {
-  if (!st.book) return;
+  if (!st.book || !continuous()) return;
   const sc = $("#scroller");
   const c = $("#content");
   const end = document.getElementById("book-end");
@@ -693,7 +716,7 @@ function topPos(): Progress {
     block: Number(e.dataset.i),
   });
   // cuộn tới đáy ở chương cuối thì coi như đã ở khối cuối sách
-  if (loaded.to === chapters().length - 1 && sc.scrollTop > 0 && sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 4) {
+  if ((loaded.to === chapters().length - 1 || !continuous()) && sc.scrollTop > 0 && sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 4) {
     return at(items[items.length - 1]);
   }
   // scrollToBlock đặt khối cách mép trên 24px; ngưỡng phải lớn hơn thế, nếu không khối liền trước
@@ -738,6 +761,7 @@ function changeSetting<K extends keyof Settings>(k: K, v: Settings[K]) {
   saveSettings();
   applySettings();
   renderAaPop();
+  if (st.book && k === "scroll") renderContent();
   if (st.book) requestAnimationFrame(() => scrollToBlock(keep.chapter, keep.block));
 }
 
@@ -816,6 +840,11 @@ function renderAaPop() {
   row("Độ rộng", stepper(`${s.width}`, () => changeSetting("width", clamp(s.width - 40, 480, 1200)), () => changeSetting("width", clamp(s.width + 40, 480, 1200))));
   row("Phông đọc", fontSelect(s.font, (v) => changeSetting("font", v)));
   row("Phông giao diện", fontSelect(s.uiFont, (v) => changeSetting("uiFont", v)));
+  row(
+    "Chuyển chương",
+    btn("Từng chương", () => changeSetting("scroll", "chapter"), s.scroll === "chapter"),
+    btn("Cuộn liền", () => changeSetting("scroll", "continuous"), s.scroll === "continuous"),
+  );
   row("Căn lề", btn("Trái", () => changeSetting("align", "left"), s.align === "left"), btn("Đều hai bên", () => changeSetting("align", "justify"), s.align === "justify"));
   const themes: [Theme, string][] = [["auto", "Tự động"], ["light", "Sáng"], ["sepia", "Giấy"], ["dark", "Tối"]];
   row("Nền", ...themes.map(([t, l]) => btn(l, () => changeSetting("theme", t), s.theme === t)));
