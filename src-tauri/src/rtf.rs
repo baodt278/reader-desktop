@@ -1,5 +1,6 @@
 //! Đọc RTF: bộ phân tích tối giản lấy đoạn văn, đậm/nghiêng, tiêu đề (outline level).
 
+use crate::i18n::t as tr;
 use crate::model::{Block, Book, Span};
 use crate::textbook::{self, heading_level, push};
 use std::collections::HashMap;
@@ -196,9 +197,9 @@ impl Parser {
 }
 
 pub fn parse(path: &str) -> Result<Book, String> {
-    let data = std::fs::read(path).map_err(|e| format!("Không mở được file: {e}"))?;
+    let data = std::fs::read(path).map_err(|e| format!("{}: {e}", tr("Không mở được file", "Cannot open file")))?;
     if !data.starts_with(b"{\\rtf") {
-        return Err("Không phải file RTF hợp lệ".into());
+        return Err(tr("Không phải file RTF hợp lệ", "Not a valid RTF file"));
     }
     let base = State { dest: Dest::Text, b: false, i: false, uc: 1, cp: 1252 };
     let mut p = Parser {
@@ -364,7 +365,7 @@ pub fn parse(path: &str) -> Result<Book, String> {
     p.par();
 
     if p.blocks.is_empty() {
-        return Err("Không tìm thấy nội dung chữ trong RTF".into());
+        return Err(tr("Không tìm thấy nội dung chữ trong RTF", "No text found in this RTF"));
     }
     let title = {
         let t = p.title.trim().to_string();

@@ -14,6 +14,12 @@ import { api } from "./api";
 import { icons } from "./icons";
 import { blockText, countWords, fold } from "./text";
 import type { Block, Book, DirNode, LibEntry, Progress, Settings, Span, Theme, UpdateInfo } from "./types";
+import { getLang, setLang, systemLang, tr, type Lang } from "./i18n";
+
+// macOS: phím ⌘ và nút cửa sổ gốc (đèn giao thông) thay cho nút tự vẽ
+const isMac = /Mac/i.test(navigator.userAgent);
+const KEY = isMac ? "⌘" : "Ctrl";
+const kbd = (k: string) => (isMac ? `⌘${k}` : `Ctrl ${k}`);
 
 const DEFAULTS: Settings = {
   folder: "",
@@ -25,6 +31,7 @@ const DEFAULTS: Settings = {
   align: "left",
   scroll: "chapter",
   autoUpdate: true,
+  lang: "vi",
   lastUpdateCheck: 0,
   theme: "auto",
   sidebar: true,
@@ -62,26 +69,26 @@ function shell() {
   $("#app").innerHTML = `
   <aside id="sidebar">
     <div class="side-top" data-tauri-drag-region>
-      <button class="ib" id="b-panel" title="Ẩn sidebar (Ctrl+B)">${icons.panel}</button>
-      <button class="ib" id="b-back" title="Chương trước (←)">${icons.back}</button>
-      <button class="ib" id="b-fwd" title="Chương sau (→)">${icons.forward}</button>
+      <button class="ib" id="b-panel" title="${tr("Ẩn sidebar ({k}+B)", { k: KEY })}">${icons.panel}</button>
+      <button class="ib" id="b-back" title="${tr("Chương trước (←)")}">${icons.back}</button>
+      <button class="ib" id="b-fwd" title="${tr("Chương sau (→)")}">${icons.forward}</button>
       <div class="grow" data-tauri-drag-region></div>
     </div>
     <nav class="side-nav">
-      <button class="nav-item" id="n-file">${icons.plus}<span>Mở file</span><kbd>Ctrl O</kbd></button>
-      <button class="nav-item" id="n-folder">${icons.folderOpen}<span>Mở thư mục</span></button>
-      <button class="nav-item" id="n-search">${icons.search}<span>Tìm trong sách</span><kbd>Ctrl F</kbd></button>
-      <button class="nav-item" id="n-toc">${icons.toc}<span>Mục lục</span><kbd>T</kbd></button>
+      <button class="nav-item" id="n-file">${icons.plus}<span>${tr("Mở file")}</span><kbd>${kbd("O")}</kbd></button>
+      <button class="nav-item" id="n-folder">${icons.folderOpen}<span>${tr("Mở thư mục")}</span></button>
+      <button class="nav-item" id="n-search">${icons.search}<span>${tr("Tìm trong sách")}</span><kbd>${kbd("F")}</kbd></button>
+      <button class="nav-item" id="n-toc">${icons.toc}<span>${tr("Mục lục")}</span><kbd>T</kbd></button>
     </nav>
     <div class="side-scroll">
       <div id="recent-wrap">
-        <div class="sec-head"><span>Đang đọc</span></div>
+        <div class="sec-head"><span>${tr("Đang đọc")}</span></div>
         <div id="recent"></div>
       </div>
       <div class="sec-head" style="margin-top:12px">
         <span id="folder-name" class="ellipsis"></span>
         <span class="grow"></span>
-        <button class="ib" id="b-refresh" title="Quét lại thư mục">${icons.refresh}</button>
+        <button class="ib" id="b-refresh" title="${tr("Quét lại thư mục")}">${icons.refresh}</button>
       </div>
       <div id="tree"></div>
     </div>
@@ -92,11 +99,11 @@ function shell() {
   </aside>
   <main id="main">
     <header class="main-head" data-tauri-drag-region>
-      <button class="ib" id="b-side-open" title="Hiện sidebar (Ctrl+B)">${icons.panel}</button>
+      <button class="ib" id="b-side-open" title="${tr("Hiện sidebar ({k}+B)", { k: KEY })}">${icons.panel}</button>
       <span class="title" id="title"></span>
       <div class="grow" data-tauri-drag-region></div>
-      <button class="ib" id="b-aa" title="Cài đặt chữ">${icons.aa}</button>
-      <button class="ib" id="b-toc" title="Mục lục (T)">${icons.toc}</button>
+      <button class="ib" id="b-aa" title="${tr("Cài đặt chữ")}">${icons.aa}</button>
+      <button class="ib" id="b-toc" title="${tr("Mục lục (T)")}">${icons.toc}</button>
     </header>
     <div id="scroller" tabindex="-1">
       <div id="content"></div>
@@ -104,7 +111,7 @@ function shell() {
     <div id="bottom">
       <div class="composer">
         <span class="lead">${icons.search}</span>
-        <input id="search" placeholder="Tìm trong sách…" spellcheck="false" />
+        <input id="search" placeholder="${tr("Tìm trong sách…")}" spellcheck="false" />
       </div>
       <div class="status">
         <span class="it">${icons.folder}<span id="s-folder"></span></span>
@@ -120,8 +127,8 @@ function shell() {
     <div class="panel-drag" data-tauri-drag-region></div>
     <header class="panel-head" data-tauri-drag-region>
       <div class="tabs">
-        <button id="tab-toc">Mục lục</button>
-        <button id="tab-search">Tìm kiếm</button>
+        <button id="tab-toc">${tr("Mục lục")}</button>
+        <button id="tab-search">${tr("Tìm kiếm")}</button>
       </div>
       <div style="flex:1;align-self:stretch" data-tauri-drag-region></div>
       <button class="ib" id="p-close">${icons.close}</button>
@@ -129,7 +136,7 @@ function shell() {
     <div id="panel-body"></div>
   </aside>
   <div id="winctl">
-    <button class="ib" id="w-full" title="Toàn màn hình (F11)">${icons.expand}</button>
+    <button class="ib" id="w-full" title="${tr("Toàn màn hình (F11)")}">${icons.expand}</button>
     <button class="circle" id="w-min">${icons.min}</button>
     <button class="circle" id="w-max">${icons.max}</button>
     <button class="circle x" id="w-close">${icons.winx}</button>
@@ -137,7 +144,7 @@ function shell() {
   <div id="aa-pop" hidden></div>`;
   document.body.insertAdjacentHTML(
     "beforeend",
-    `<div id="toast"></div><div id="drop" hidden>Thả file sách (EPUB, PDF, FB2, MOBI, TXT, RTF) để mở</div>`,
+    `<div id="toast"></div><div id="drop" hidden>${tr("Thả file sách (EPUB, PDF, FB2, MOBI, TXT, RTF) để mở")}</div>`,
   );
 }
 
@@ -248,7 +255,7 @@ const isBook = (p: string) => BOOK_EXT_RE.test(p);
 async function openPath(path: string, reparse = false) {
   if (st.loading) return;
   const lower = path.toLowerCase();
-  if (!isBook(lower)) return toast("Chỉ mở được EPUB, PDF, FB2, MOBI, TXT và RTF");
+  if (!isBook(lower)) return toast(tr("Chỉ mở được EPUB, PDF, FB2, MOBI, TXT và RTF"));
   if (!reparse && st.book?.path === path) return;
   st.loading = true;
   try {
@@ -258,13 +265,13 @@ async function openPath(path: string, reparse = false) {
       if (id) book = await api.loadBook(id).catch(() => null);
     }
     if (!book) {
-      showLoading("Đang mở…");
+      showLoading(tr("Đang mở…"));
       if (!lower.endsWith(".pdf")) {
         book = await api.importBook(path);
       } else {
         const { parsePdf } = await import("./pdf");
         const data = await api.readFile(path);
-        const parsed = await parsePdf(data, path, (d, t) => showLoading(`Đang đọc PDF… ${d}/${t} trang`));
+        const parsed = await parsePdf(data, path, (d, t) => showLoading(tr("Đang đọc PDF… {d}/{n} trang", { d, n: t })));
         book = await api.saveBook(parsed);
       }
     }
@@ -308,7 +315,7 @@ async function openFileDialog() {
   const path = await open({
     multiple: false,
     defaultPath: st.settings.folder || undefined,
-    filters: [{ name: "Sách", extensions: BOOK_EXTS.flatMap((e) => [e, e.toUpperCase()]) }],
+    filters: [{ name: tr("Sách"), extensions: BOOK_EXTS.flatMap((e) => [e, e.toUpperCase()]) }],
   });
   if (typeof path === "string") openPath(path);
 }
@@ -375,7 +382,7 @@ function renderRecent() {
     b.append(el("span", "name", e.title), el("span", "pct", percent(e.progress)));
     const x = el("span", "act");
     x.innerHTML = icons.close;
-    x.title = "Bỏ khỏi danh sách";
+    x.title = tr("Bỏ khỏi danh sách");
     x.onclick = async (ev) => {
       ev.stopPropagation();
       await api.removeBook(e.id);
@@ -393,11 +400,11 @@ function renderTree() {
   const box = $("#tree");
   box.innerHTML = "";
   const t = st.tree;
-  $("#folder-name").textContent = t ? t.name : "Chưa chọn thư mục";
-  $("#folder-path").textContent = st.settings.folder.replace(/^\/home\/[^/]+/, "~");
+  $("#folder-name").textContent = t ? t.name : tr("Chưa chọn thư mục");
+  $("#folder-path").textContent = st.settings.folder.replace(/^(\/home\/[^/]+|\/Users\/[^/]+|[A-Za-z]:\\Users\\[^\\]+)/, "~");
   if (!t) return;
   if (!t.dirs.length && !t.files.length) {
-    box.append(el("div", "empty", "Không có file sách nào trong thư mục này."));
+    box.append(el("div", "empty", tr("Không có file sách nào trong thư mục này.")));
     return;
   }
   const progressByPath = new Map(st.lib.map((e) => [e.path, e.progress]));
@@ -442,11 +449,11 @@ function renderContent() {
   if (!st.book) {
     const w = el("div", "welcome");
     w.append(el("h1", "", "Reader"));
-    w.append(el("p", "", "Chọn một cuốn sách ở cột bên trái, mở file bằng Ctrl+O, hoặc kéo thả file sách vào đây."));
+    w.append(el("p", "", tr("Chọn một cuốn sách ở cột bên trái, mở file bằng {k}+O, hoặc kéo thả file sách vào đây.", { k: KEY })));
     if (st.lib[0]) {
       const e = st.lib[0];
       const b = el("button", "resume");
-      b.append(el("span", "", "Đọc tiếp: "), el("strong", "", e.title), el("span", "dim", `  ${percent(e.progress)}`));
+      b.append(el("span", "", tr("Đọc tiếp: ")), el("strong", "", e.title), el("span", "dim", `  ${percent(e.progress)}`));
       b.onclick = () => openEntry(e.id);
       w.append(b);
     }
@@ -459,7 +466,7 @@ function renderContent() {
   loaded = { from: ci, to: ci };
   c.append(chapterSection(ci));
   if (continuous()) {
-    const end = el("div", "book-end dim", "Hết sách");
+    const end = el("div", "book-end dim", tr("Hết sách"));
     end.id = "book-end";
     c.append(end);
     syncBookEnd();
@@ -474,16 +481,16 @@ function chapterNav(ci: number): HTMLElement {
   const nav = el("div", "chapter-nav");
   if (ci > 0) {
     const prev = el("button", "nav-btn");
-    prev.append(el("span", "dim", "← Chương trước"), el("span", "", chapters()[ci - 1].title));
+    prev.append(el("span", "dim", tr("← Chương trước")), el("span", "", chapters()[ci - 1].title));
     prev.onclick = () => gotoChapter(ci - 1);
     nav.append(prev);
   } else nav.append(el("span"));
   if (ci + 1 < chapters().length) {
     const next = el("button", "nav-btn right");
-    next.append(el("span", "dim", "Chương sau →"), el("span", "", chapters()[ci + 1].title));
+    next.append(el("span", "dim", tr("Chương sau →")), el("span", "", chapters()[ci + 1].title));
     next.onclick = () => gotoChapter(ci + 1);
     nav.append(next);
-  } else nav.append(el("span", "end dim", "Hết sách"));
+  } else nav.append(el("span", "end dim", tr("Hết sách")));
   return nav;
 }
 
@@ -526,7 +533,7 @@ function showLoading(text: string) {
 function renderStatus() {
   $("#s-folder").textContent = st.tree?.name ?? "";
   if (!st.book) {
-    $("#s-chapter").textContent = "Chưa mở sách";
+    $("#s-chapter").textContent = tr("Chưa mở sách");
     $("#s-meter").style.width = "0%";
     $("#s-pct").textContent = "";
     return;
@@ -550,7 +557,7 @@ function renderPanel() {
   const body = $("#panel-body");
   body.innerHTML = "";
   if (!st.book) {
-    body.append(el("div", "empty", "Chưa mở sách."));
+    body.append(el("div", "empty", tr("Chưa mở sách.")));
     return;
   }
   if (st.panel === "toc") {
@@ -563,11 +570,11 @@ function renderPanel() {
     requestAnimationFrame(() => body.querySelector(".cur")?.scrollIntoView({ block: "center" }));
   } else {
     if (!lastQuery) {
-      body.append(el("div", "empty", "Gõ từ khóa vào ô tìm kiếm phía dưới rồi bấm Enter. Không phân biệt dấu."));
+      body.append(el("div", "empty", tr("Gõ từ khóa vào ô tìm kiếm phía dưới rồi bấm Enter. Không phân biệt dấu.")));
       return;
     }
     const n = searchResults.length;
-    body.append(el("div", "empty", n ? `${n}${n >= 200 ? "+" : ""} kết quả cho “${lastQuery}”` : `Không tìm thấy “${lastQuery}”`));
+    body.append(el("div", "empty", n ? tr("{n} kết quả cho “{q}”", { n: `${n}${n >= 200 ? "+" : ""}`, q: lastQuery }) : tr("Không tìm thấy “{q}”", { q: lastQuery })));
     for (const h of searchResults) {
       const b = el("button", "hit");
       b.append(el("span", "where", chapters()[h.c].title), el("span", "snip", h.snip));
@@ -784,9 +791,9 @@ const cssFamily = (f: string) => `"${f.replace(/["\\]/g, "")}"`;
 function fontSelect(value: string, onChange: (v: string) => void): HTMLSelectElement {
   const sel = el("select", "font-sel");
   const g1 = el("optgroup");
-  g1.label = "Có sẵn trong Reader";
+  g1.label = tr("Có sẵn trong Reader");
   for (const [v, l] of BUILTIN_FONTS) {
-    const o = el("option", "", l);
+    const o = el("option", "", tr(l));
     o.value = v;
     o.style.fontFamily = cssFamily(v);
     g1.append(o);
@@ -794,7 +801,7 @@ function fontSelect(value: string, onChange: (v: string) => void): HTMLSelectEle
   sel.append(g1);
   if (systemFonts.length) {
     const g2 = el("optgroup");
-    g2.label = "Đã cài trên máy";
+    g2.label = tr("Đã cài trên máy");
     for (const f of systemFonts) {
       const o = el("option", "", f);
       o.value = f;
@@ -803,7 +810,7 @@ function fontSelect(value: string, onChange: (v: string) => void): HTMLSelectEle
     sel.append(g2);
   }
   if (![...sel.options].some((o) => o.value === value)) {
-    const o = el("option", "", `${value} (không tìm thấy)`);
+    const o = el("option", "", tr("{f} (không tìm thấy)", { f: value }));
     o.value = value;
     sel.prepend(o);
   }
@@ -838,25 +845,30 @@ function renderAaPop() {
   };
   const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
   const lh = (d: number) => clamp(Math.round((s.lineHeight + d) * 10) / 10, 1.2, 2.4);
-  row("Cỡ chữ", stepper(`${s.fontSize}`, () => changeSetting("fontSize", clamp(s.fontSize - 1, 12, 32)), () => changeSetting("fontSize", clamp(s.fontSize + 1, 12, 32))));
-  row("Giãn dòng", stepper(s.lineHeight.toFixed(1), () => changeSetting("lineHeight", lh(-0.1)), () => changeSetting("lineHeight", lh(0.1))));
-  row("Độ rộng", stepper(`${s.width}`, () => changeSetting("width", clamp(s.width - 40, 480, 1200)), () => changeSetting("width", clamp(s.width + 40, 480, 1200))));
-  row("Phông đọc", fontSelect(s.font, (v) => changeSetting("font", v)));
-  row("Phông giao diện", fontSelect(s.uiFont, (v) => changeSetting("uiFont", v)));
+  row(tr("Cỡ chữ"), stepper(`${s.fontSize}`, () => changeSetting("fontSize", clamp(s.fontSize - 1, 12, 32)), () => changeSetting("fontSize", clamp(s.fontSize + 1, 12, 32))));
+  row(tr("Giãn dòng"), stepper(s.lineHeight.toFixed(1), () => changeSetting("lineHeight", lh(-0.1)), () => changeSetting("lineHeight", lh(0.1))));
+  row(tr("Độ rộng"), stepper(`${s.width}`, () => changeSetting("width", clamp(s.width - 40, 480, 1200)), () => changeSetting("width", clamp(s.width + 40, 480, 1200))));
+  row(tr("Phông đọc"), fontSelect(s.font, (v) => changeSetting("font", v)));
+  row(tr("Phông giao diện"), fontSelect(s.uiFont, (v) => changeSetting("uiFont", v)));
   row(
-    "Chuyển chương",
-    btn("Từng chương", () => changeSetting("scroll", "chapter"), s.scroll === "chapter"),
-    btn("Cuộn liền", () => changeSetting("scroll", "continuous"), s.scroll === "continuous"),
+    tr("Chuyển chương"),
+    btn(tr("Từng chương"), () => changeSetting("scroll", "chapter"), s.scroll === "chapter"),
+    btn(tr("Cuộn liền"), () => changeSetting("scroll", "continuous"), s.scroll === "continuous"),
   );
-  row("Căn lề", btn("Trái", () => changeSetting("align", "left"), s.align === "left"), btn("Đều hai bên", () => changeSetting("align", "justify"), s.align === "justify"));
-  const themes: [Theme, string][] = [["auto", "Tự động"], ["light", "Sáng"], ["sepia", "Giấy"], ["dark", "Tối"]];
-  row("Nền", ...themes.map(([t, l]) => btn(l, () => changeSetting("theme", t), s.theme === t)));
+  row(tr("Căn lề"), btn(tr("Trái"), () => changeSetting("align", "left"), s.align === "left"), btn(tr("Đều hai bên"), () => changeSetting("align", "justify"), s.align === "justify"));
+  const themes: [Theme, string][] = [["auto", tr("Tự động")], ["light", tr("Sáng")], ["sepia", tr("Giấy")], ["dark", tr("Tối")]];
+  row(tr("Nền"), ...themes.map(([t, l]) => btn(l, () => changeSetting("theme", t), s.theme === t)));
   row(
-    appVersion ? `Cập nhật · ${appVersion}` : "Cập nhật",
-    btn("Tự kiểm tra", () => changeSetting("autoUpdate", !s.autoUpdate), s.autoUpdate),
-    btn("Kiểm tra ngay", () => checkUpdate(true)),
+    "Ngôn ngữ / Language",
+    btn("Tiếng Việt", () => switchLang("vi"), getLang() === "vi"),
+    btn("English", () => switchLang("en"), getLang() === "en"),
   );
-  const reset = el("button", "reset", "Khôi phục mặc định");
+  row(
+    appVersion ? tr("Cập nhật · {v}", { v: appVersion }) : tr("Cập nhật"),
+    btn(tr("Tự kiểm tra"), () => changeSetting("autoUpdate", !s.autoUpdate), s.autoUpdate),
+    btn(tr("Kiểm tra ngay"), () => checkUpdate(true)),
+  );
+  const reset = el("button", "reset", tr("Khôi phục mặc định"));
   reset.onclick = () => {
     st.settings.lineHeight = DEFAULTS.lineHeight;
     st.settings.width = DEFAULTS.width;
@@ -933,7 +945,7 @@ function bind() {
   on("#b-side-open", toggleSidebar);
   on("#b-back", () => gotoChapter(st.pos.chapter - 1));
   on("#b-fwd", () => gotoChapter(st.pos.chapter + 1));
-  on("#b-refresh", () => loadTree().then(() => toast("Đã quét lại thư mục")));
+  on("#b-refresh", () => loadTree().then(() => toast(tr("Đã quét lại thư mục"))));
   on("#b-aa", (e) => {
     e.stopPropagation();
     toggleAa($("#b-aa"));
@@ -1043,9 +1055,20 @@ function bind() {
 // =============================================================== khởi động
 
 async function init() {
+  let saved: Partial<Settings> = {};
+  try {
+    saved = await api.getSettings();
+  } catch (e) {
+    console.error(e);
+  }
+  // người dùng cũ (đã có cài đặt, chưa có lang) giữ tiếng Việt; lần chạy đầu thì theo ngôn ngữ hệ thống
+  const lang: Lang = saved.lang === "en" || saved.lang === "vi" ? saved.lang : Object.keys(saved).length ? "vi" : systemLang();
+  setLang(lang);
+  api.setLang(lang).catch(() => {});
+  if (isMac) document.documentElement.classList.add("mac");
   shell();
   try {
-    st.settings = { ...DEFAULTS, ...(await api.getSettings()) };
+    st.settings = { ...DEFAULTS, ...saved, lang };
     // cài đặt cũ lưu "serif"/"sans"
     if (st.settings.font === "serif") st.settings.font = DEFAULTS.font;
     if (st.settings.font === "sans") st.settings.font = DEFAULTS.uiFont;
@@ -1068,6 +1091,17 @@ async function init() {
   }
 }
 
+/** Đổi ngôn ngữ: lưu vị trí đọc và cài đặt rồi tải lại giao diện. */
+async function switchLang(l: Lang) {
+  if (l === getLang()) return;
+  st.settings.lang = l;
+  clearTimeout(saveTimer);
+  clearTimeout(settingsTimer);
+  if (st.book) await api.setProgress(st.book.id, { ...st.pos, pct: pctOf(st.pos) }).catch(() => {});
+  await api.saveSettings(st.settings).catch(() => {});
+  location.reload();
+}
+
 // =============================================================== cập nhật
 
 let appVersion = "";
@@ -1076,13 +1110,13 @@ let updating = false;
 /** manual: người dùng bấm "Kiểm tra ngay" → báo cả khi không có bản mới hoặc lỗi mạng. */
 async function checkUpdate(manual: boolean) {
   if (updating) return;
-  if (manual) toast("Đang kiểm tra bản mới…");
+  if (manual) toast(tr("Đang kiểm tra bản mới…"));
   try {
     const info = await api.checkUpdate();
     st.settings.lastUpdateCheck = Date.now();
     saveSettings();
     if (info) showUpdate(info);
-    else if (manual) toast(`Đang dùng bản mới nhất${appVersion ? ` (${appVersion})` : ""}`);
+    else if (manual) toast(`${tr("Đang dùng bản mới nhất")}${appVersion ? ` (${appVersion})` : ""}`);
   } catch (e) {
     if (manual) toast(String(e));
   }
@@ -1093,13 +1127,13 @@ function showUpdate(info: UpdateInfo) {
   box.innerHTML = "";
   box.hidden = false;
   const head = el("div", "up-head");
-  head.append(el("span", "spark"), el("strong", "", `Có bản mới ${info.version}`));
-  const sub = el("div", "up-sub dim", `Đang dùng ${info.current}${info.size ? ` · ${(info.size / 1048576).toFixed(1)} MB` : ""}`);
+  head.append(el("span", "spark"), el("strong", "", tr("Có bản mới {v}", { v: info.version })));
+  const sub = el("div", "up-sub dim", `${tr("Đang dùng {v}", { v: info.current })}${info.size ? ` · ${(info.size / 1048576).toFixed(1)} MB` : ""}`);
   sub.title = info.notes;
   const actions = el("div", "up-actions");
-  const later = el("button", "seg", "Để sau");
+  const later = el("button", "seg", tr("Để sau"));
   later.onclick = () => (box.hidden = true);
-  const go = el("button", "seg on", "Cập nhật");
+  const go = el("button", "seg on", tr("Cập nhật ngay"));
   go.onclick = () => runUpdate(info);
   actions.append(later, go);
   box.append(head, sub, actions);
@@ -1111,22 +1145,37 @@ async function runUpdate(info: UpdateInfo) {
   const box = $("#update");
   box.innerHTML = "";
   const th = el("div", "thinking");
-  th.append(el("span", "spark"), el("span", "shimmer", `Đang tải và cài ${info.version}…`));
-  box.append(th, el("div", "up-sub dim", "Ubuntu sẽ hỏi mật khẩu để cài."));
+  th.append(el("span", "spark"), el("span", "shimmer", tr("Đang tải và cài {v}…", { v: info.version })));
+  const hint = isMac ? "File .dmg sẽ mở ra trong Finder." : /Windows/i.test(navigator.userAgent) ? "Bộ cài sẽ mở ra, Reader sẽ tự đóng." : "Ubuntu sẽ hỏi mật khẩu để cài.";
+  box.append(th, el("div", "up-sub dim", tr(hint)));
   try {
-    const v = await api.applyUpdate();
-    // ghi vị trí đọc trước khi mở lại app
+    const r = await api.applyUpdate();
+    // ghi vị trí đọc trước khi mở lại / thoát app
     clearTimeout(saveTimer);
     if (st.book) await api.setProgress(st.book.id, { ...st.pos, pct: pctOf(st.pos) }).catch(() => {});
     await api.saveSettings(st.settings).catch(() => {});
+    if (r.mode === "launched") {
+      // Windows: bộ cài đã mở, thoát để nó thay được file
+      setTimeout(() => api.exitApp(), 600);
+      return;
+    }
     box.innerHTML = "";
     const head = el("div", "up-head");
-    head.append(el("strong", "", `Đã cài bản ${v}`));
     const actions = el("div", "up-actions");
-    const restart = el("button", "seg on", "Mở lại để dùng bản mới");
-    restart.onclick = () => api.restartApp();
-    actions.append(restart);
-    box.append(head, actions);
+    if (r.mode === "opened") {
+      head.append(el("strong", "", tr("Đã mở file cài {v}", { v: r.version })));
+      box.append(head, el("div", "up-sub dim", tr("Thoát Reader, kéo Reader vào Applications (thay bản cũ) rồi mở lại.")));
+      const quit = el("button", "seg on", tr("Thoát Reader"));
+      quit.onclick = () => api.exitApp();
+      actions.append(quit);
+    } else {
+      head.append(el("strong", "", tr("Đã cài bản {v}", { v: r.version })));
+      box.append(head);
+      const restart = el("button", "seg on", tr("Mở lại để dùng bản mới"));
+      restart.onclick = () => api.restartApp();
+      actions.append(restart);
+    }
+    box.append(actions);
   } catch (e) {
     toast(String(e));
     showUpdate(info);

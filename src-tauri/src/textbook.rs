@@ -1,6 +1,7 @@
 //! Tiện ích chung cho các định dạng không có cấu trúc chương rõ ràng (TXT, RTF, FB2):
 //! gom chữ thành Span, nhận diện tiêu đề chương, tách khối thành chương.
 
+use crate::i18n::t as tr;
 use crate::model::{Block, Chapter, Span};
 
 /// Ký tự đánh dấu xuống dòng trong một khối (giống `<br>` của EPUB).
@@ -229,7 +230,7 @@ pub fn finish(mut chapters: Vec<Chapter>, book_title: &str) -> Vec<Chapter> {
     let single = chapters.len() == 1;
     for (i, c) in chapters.iter_mut().enumerate() {
         if c.title.trim().is_empty() {
-            c.title = if i == 0 && single { book_title.to_string() } else { format!("Phần {}", i + 1) };
+            c.title = if i == 0 && single { book_title.to_string() } else { format!("{} {}", tr("Phần", "Part"), i + 1) };
         }
     }
     chapters
@@ -248,7 +249,7 @@ pub fn file_stem(path: &str) -> String {
         .map(|e| name.len() - e.len())
         .unwrap_or(name.len());
     let s = name[..cut].trim().to_string();
-    if s.is_empty() { "Không tên".into() } else { s }
+    if s.is_empty() { tr("Không tên", "Untitled") } else { s }
 }
 
 /// Giải mã byte thành chuỗi: BOM → UTF-8 hợp lệ → đoán bảng mã.

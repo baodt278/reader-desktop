@@ -1,3 +1,4 @@
+use crate::i18n::t as tr;
 pub mod epub;
 mod fb2;
 mod mobi;
@@ -7,6 +8,7 @@ mod scan;
 mod textbook;
 mod txt;
 mod update;
+mod i18n;
 
 use model::{Book, LibEntry};
 use std::fs;
@@ -104,7 +106,7 @@ pub fn parse_book(path: &str) -> Result<Book, String> {
         "mobi" | "prc" | "azw" => mobi::parse(path),
         "txt" => txt::parse(path),
         "rtf" => rtf::parse(path),
-        _ => Err("Định dạng chưa hỗ trợ".into()),
+        _ => Err(tr("Định dạng chưa hỗ trợ", "Unsupported format")),
     }
 }
 
@@ -112,7 +114,7 @@ pub fn parse_book(path: &str) -> Result<Book, String> {
 async fn import_book(path: String, store: State<'_, Store>) -> Result<Book, String> {
     let p = path.clone();
     let book = tauri::async_runtime::spawn_blocking(move || {
-        std::panic::catch_unwind(|| parse_book(&p)).unwrap_or_else(|_| Err("File lỗi khi phân tích".into()))
+        std::panic::catch_unwind(|| parse_book(&p)).unwrap_or_else(|_| Err(tr("File lỗi khi phân tích", "Failed to parse the file")))
     })
     .await
     .map_err(err)??;
@@ -132,7 +134,7 @@ fn find_book(path: String, store: State<'_, Store>) -> Option<String> {
 
 #[tauri::command]
 fn read_file(path: String) -> Result<Response, String> {
-    fs::read(&path).map(Response::new).map_err(|e| format!("Không đọc được {path}: {e}"))
+    fs::read(&path).map(Response::new).map_err(|e| format!("{} {path}: {e}", tr("Không đọc được", "Cannot read")))
 }
 
 #[tauri::command]
@@ -144,7 +146,7 @@ fn library(store: State<'_, Store>) -> Vec<LibEntry> {
 
 #[tauri::command]
 fn load_book(id: String, store: State<'_, Store>) -> Result<Book, String> {
-    let data = fs::read(store.book_path(&id)).map_err(|_| "Sách không còn trong thư viện".to_string())?;
+    let data = fs::read(store.book_path(&id)).map_err(|_| tr("Sách không còn trong thư viện", "Book is no longer in the library"))?;
     let book: Book = serde_json::from_slice(&data).map_err(err)?;
     let _g = store.lock.lock().unwrap();
     let mut lib = store.read_library();
@@ -199,25 +201,38 @@ fn save_settings(settings: serde_json::Value, store: State<'_, Store>) -> Result
     write_atomic(&store.dir.join("settings.json"), &serde_json::to_vec_pretty(&settings).map_err(err)?)
 }
 
-/// Danh sách phông đã cài trên máy (theo fontconfig).
+/// Danh sách phông đã cài trên máy.
 #[tauri::command]
 async fn list_fonts() -> Vec<String> {
     tauri::async_runtime::spawn_blocking(|| {
-        let out = std::process::Command::new("fc-list").args([":", "family"]).output();
-        let mut fams: Vec<String> = out
-            .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
-            .unwrap_or_default()
-            .lines()
-            .filter_map(|l| l.split(',').next())
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty() && !s.starts_with('.'))
-            .collect();
+        let mut fams = system_font_families();
+        fams.retain(|s| !s.is_empty() && !s.starts_with('.'));
         fams.sort_by_key(|s| s.to_lowercase());
         fams.dedup();
         fams
     })
     .await
     .unwrap_or_default()
+}
+
+/// Linux: hỏi fontconfig (tên họ phông đúng như WebKitGTK dùng).
+#[cfg(target_os = "linux")]
+fn system_font_families() -> Vec<String> {
+    let out = std::process::Command::new("fc-list").args([":", "family"]).output();
+    out.map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| l.split(',').next())
+        .map(|s| s.trim().to_string())
+        .collect()
+}
+
+/// macOS / Windows: đọc thư mục phông của hệ thống.
+#[cfg(not(target_os = "linux"))]
+fn system_font_families() -> Vec<String> {
+    let mut db = fontdb::Database::new();
+    db.load_system_fonts();
+    db.faces().filter_map(|f| f.families.first().map(|(n, _)| n.trim().to_string())).collect()
 }
 
 /// WebKitGTK lấy hinting theo GNOME (thường là "medium"), làm nét chữ cứng.
@@ -232,18 +247,24 @@ fn soften_fonts() {
     }
 }
 
+/// Thư mục sách mặc định: Documents (theo hệ điều hành), không có thì thư mục nhà.
 #[tauri::command]
-fn default_dir() -> String {
-    let home = std::env::var("HOME").unwrap_or_else(|_| "/".into());
-    let docs = PathBuf::from(&home).join("Documents");
-    if docs.is_dir() { docs } else { PathBuf::from(home) }.to_string_lossy().into_owned()
+fn default_dir(app: AppHandle) -> String {
+    let p = app.path();
+    p.document_dir()
+        .ok()
+        .filter(|d| d.is_dir())
+        .or_else(|| p.home_dir().ok())
+        .unwrap_or_else(|| PathBuf::from("/"))
+        .to_string_lossy()
+        .into_owned()
 }
 
 #[tauri::command]
 async fn scan_dir(path: String) -> Result<scan::DirNode, String> {
     let p = PathBuf::from(&path);
     if !p.is_dir() {
-        return Err(format!("Không mở được thư mục {path}"));
+        return Err(format!("{} {path}", tr("Không mở được thư mục", "Cannot open folder")));
     }
     tauri::async_runtime::spawn_blocking(move || scan::scan(&p)).await.map_err(err)
 }
@@ -259,9 +280,9 @@ async fn check_update(app: AppHandle) -> Result<Option<update::UpdateInfo>, Stri
     tauri::async_runtime::spawn_blocking(move || update::check(&v)).await.map_err(err)?
 }
 
-/// Tải bản mới, đối chiếu SHA-256, cài bằng pkexec. Trả về số phiên bản đã cài.
+/// Tải bản mới, đối chiếu SHA-256 rồi cài (cách cài tuỳ hệ điều hành, xem update.rs).
 #[tauri::command]
-async fn apply_update(app: AppHandle) -> Result<String, String> {
+async fn apply_update(app: AppHandle) -> Result<update::Applied, String> {
     let v = app_version(&app);
     tauri::async_runtime::spawn_blocking(move || update::apply(&v)).await.map_err(err)?
 }
@@ -274,6 +295,16 @@ fn app_info(app: AppHandle) -> String {
 #[tauri::command]
 fn restart_app(app: AppHandle) {
     app.restart();
+}
+
+#[tauri::command]
+fn exit_app(app: AppHandle) {
+    app.exit(0);
+}
+
+#[tauri::command]
+fn set_lang(lang: String) {
+    i18n::set(&lang);
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -305,7 +336,9 @@ pub fn run() {
             check_update,
             apply_update,
             app_info,
-            restart_app
+            restart_app,
+            exit_app,
+            set_lang
         ])
         .run(tauri::generate_context!())
         .expect("error while running app");

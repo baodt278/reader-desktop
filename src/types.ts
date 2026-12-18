@@ -42,6 +42,8 @@ export interface Settings {
   theme: Theme;
   sidebar: boolean;
   toc: boolean;
+  /** ngôn ngữ giao diện */
+  lang: "vi" | "en";
   /** tự kiểm tra bản mới trên GitHub (tối đa 1 lần/ngày) */
   autoUpdate: boolean;
   /** thời điểm kiểm tra gần nhất (ms) */

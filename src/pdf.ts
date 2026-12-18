@@ -1,6 +1,7 @@
 import * as pdfjs from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import type { Block, Book, Chapter } from "./types";
+import { tr } from "./i18n";
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -95,7 +96,7 @@ export async function parsePdf(
 
   const all = pages.flat();
   if (all.reduce((s, l) => s + l.text.length, 0) < 50) {
-    throw new Error("PDF không có lớp chữ (có thể là bản scan), chưa đọc được.");
+    throw new Error(tr("PDF không có lớp chữ (có thể là bản scan), chưa đọc được."));
   }
   const bodyH = median(all.flatMap((l) => Array(Math.min(20, Math.ceil(l.text.length / 20))).fill(l.h)));
   // Không dùng trung vị: truyện nhiều lời thoại thì phần lớn dòng là dòng thụt đầu đoạn,
@@ -162,13 +163,13 @@ export async function parsePdf(
   if (marks.length >= 2) {
     // các trang trước chương đầu (bìa, bản quyền, lời đề tặng) thành phần "Mở đầu"
     const front = blocks.filter((b) => b.page < marks[0].page);
-    if (front.length) chapters.push({ title: "Mở đầu", blocks: front.map(strip) });
+    if (front.length) chapters.push({ title: tr("Mở đầu"), blocks: front.map(strip) });
     for (let i = 0; i < marks.length; i++) {
       const from = marks[i].page;
       const to = i + 1 < marks.length ? marks[i + 1].page : Infinity;
       const bs = blocks.filter((b) => b.page >= from && b.page < to);
       // mục lục chỉ ghi số ("1", "2"…) thì hiện là "Chương 1"
-      const title = /^\d{1,4}$/.test(marks[i].title) ? `Chương ${marks[i].title}` : marks[i].title;
+      const title = /^\d{1,4}$/.test(marks[i].title) ? tr("Chương {n}", { n: marks[i].title }) : marks[i].title;
       if (bs.length) chapters.push({ title, blocks: bs.map(strip) });
     }
   }
@@ -180,7 +181,7 @@ export async function parsePdf(
     });
     if (level) {
       chapters = [];
-      let c: Chapter = { title: "Mở đầu", blocks: [] };
+      let c: Chapter = { title: tr("Mở đầu"), blocks: [] };
       for (const b of blocks) {
         if (b.k === "h" && b.l === level) {
           if (c.blocks.length) chapters.push(c);
@@ -194,7 +195,7 @@ export async function parsePdf(
       const step = 10;
       for (let p = 1; p <= n; p += step) {
         const bs = blocks.filter((b) => b.page >= p && b.page < p + step);
-        if (bs.length) chapters.push({ title: `Trang ${p}–${Math.min(n, p + step - 1)}`, blocks: bs.map(strip) });
+        if (bs.length) chapters.push({ title: tr("Trang {a}–{b}", { a: p, b: Math.min(n, p + step - 1) }), blocks: bs.map(strip) });
       }
     }
   }
@@ -234,7 +235,7 @@ async function outlineMarks(doc: pdfjs.PDFDocumentProxy): Promise<{ title: strin
         if (!Array.isArray(dest)) continue;
         const ref = dest[0];
         const idx = typeof ref === "number" ? ref : await doc.getPageIndex(ref);
-        out.push({ title: (it.title || "").trim() || `Trang ${idx + 1}`, page: idx + 1 });
+        out.push({ title: (it.title || "").trim() || tr("Trang {n}", { n: idx + 1 }), page: idx + 1 });
       } catch {
         /* mục lỗi thì bỏ */
       }

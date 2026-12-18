@@ -1,15 +1,16 @@
 //! Đọc file văn bản thuần (.txt): đoán bảng mã, ghép dòng thành đoạn, tách chương.
 
+use crate::i18n::t as tr;
 use crate::model::{Block, Book};
 use crate::textbook::{self, heading_level, text_block};
 
 pub fn parse(path: &str) -> Result<Book, String> {
-    let bytes = std::fs::read(path).map_err(|e| format!("Không mở được file: {e}"))?;
+    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", tr("Không mở được file", "Cannot open file")))?;
     let text = textbook::decode_guess(&bytes);
     let title = textbook::file_stem(path);
     let blocks = paragraphs(&text);
     if blocks.is_empty() {
-        return Err("File trống".into());
+        return Err(tr("File trống", "The file is empty"));
     }
     Ok(Book {
         id: String::new(),

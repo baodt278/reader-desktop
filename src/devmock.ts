@@ -37,7 +37,7 @@ if (import.meta.env.DEV && !("__TAURI_INTERNALS__" in window)) {
       entry("Số đỏ", "Vũ Trọng Phụng", "pdf", `${DEMO_DIR}/Văn học Việt Nam/Số đỏ.pdf`, 0.12, 3),
       entry("Tắt đèn", "Ngô Tất Tố", "fb2", `${DEMO_DIR}/Văn học Việt Nam/Tắt đèn.fb2`, 1, 2),
     ]);
-    const s = { folder: DEMO_DIR, toc: !q.has("notoc"), theme: q.get("theme") ?? "light", expanded: [`${DEMO_DIR}/Văn học Việt Nam`] };
+    const s = { folder: DEMO_DIR, toc: !q.has("notoc"), theme: q.get("theme") ?? "light", lang: q.get("lang") ?? "vi", expanded: [`${DEMO_DIR}/Văn học Việt Nam`] };
     set("settings", s);
   }
   mockIPC(
@@ -50,7 +50,7 @@ if (import.meta.env.DEV && !("__TAURI_INTERNALS__" in window)) {
         case "apply_update":
           await new Promise((r) => setTimeout(r, 1500));
           if (q.get("update") === "fail") throw "Đã huỷ cập nhật";
-          return "9.9.9";
+          return { version: "9.9.9", mode: q.get("mode") ?? "installed" };
         case "restart_app": return location.reload();
         case "list_fonts": return ["DejaVu Sans", "Noto Sans", "Noto Serif", "Ubuntu"];
         case "default_dir": return demo ? DEMO_DIR : "/home/dev/Documents";

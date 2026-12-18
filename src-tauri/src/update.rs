@@ -1,6 +1,10 @@
-//! Tự cập nhật từ GitHub Releases: kiểm tra bản mới, tải gói .deb (đối chiếu SHA-256 do GitHub
-//! công bố), cài bằng `pkexec apt-get install` — Ubuntu hiện hộp thoại hỏi mật khẩu.
+//! Tự cập nhật từ GitHub Releases: kiểm tra bản mới, tải gói cài (đối chiếu SHA-256 do GitHub
+//! công bố) rồi cài:
+//! - Linux: `.deb` qua `pkexec apt-get install` (hệ thống hỏi mật khẩu), xong mở lại app.
+//! - Windows: chạy bộ cài `-setup.exe` rồi thoát app để bộ cài thay file.
+//! - macOS: mở file `.dmg`, người dùng kéo Reader vào Applications.
 
+use crate::i18n::t;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::io::Read;
@@ -10,6 +14,14 @@ use std::time::Duration;
 const LATEST: &str = "https://api.github.com/repos/baodt278/reader-desktop/releases/latest";
 const DOWNLOAD_PREFIX: &str = "https://github.com/baodt278/reader-desktop/releases/download/";
 const MAX_SIZE: u64 = 200 * 1024 * 1024;
+
+/// Kết quả cài: `installed` (đã cài, mở lại app), `launched` (đã mở bộ cài, app cần thoát),
+/// `opened` (đã mở .dmg, người dùng tự kéo vào Applications).
+#[derive(Serialize)]
+pub struct Applied {
+    pub version: String,
+    pub mode: &'static str,
+}
 
 #[derive(Serialize, Clone)]
 pub struct UpdateInfo {
@@ -53,7 +65,7 @@ fn fetch_latest(current: &str) -> Result<Option<Asset>, String> {
         .get(LATEST)
         .set("Accept", "application/vnd.github+json")
         .call()
-        .map_err(|e| format!("Không kiểm tra được bản mới: {e}"))?
+        .map_err(|e| format!("{}: {e}", t("Không kiểm tra được bản mới", "Could not check for updates")))?
         .into_string()
         .map_err(|e| e.to_string())?;
     let v: serde_json::Value = serde_json::from_str(&body).map_err(|e| e.to_string())?;
@@ -64,15 +76,11 @@ fn fetch_latest(current: &str) -> Result<Option<Asset>, String> {
     if !is_newer(tag, current) {
         return Ok(None);
     }
-    let arch = match std::env::consts::ARCH {
-        "x86_64" => "amd64",
-        "aarch64" => "arm64",
-        a => a,
-    };
-    // bản phát hành mới mà CI chưa đính kèm xong .deb thì coi như chưa có
+    let suffix = asset_suffix();
+    // bản phát hành mới mà CI chưa đính kèm xong gói cài thì coi như chưa có
     let Some(asset) = v["assets"].as_array().into_iter().flatten().find(|a| {
         let n = a["name"].as_str().unwrap_or_default();
-        n.ends_with(&format!("_{arch}.deb"))
+        n.ends_with(&suffix)
     }) else {
         return Ok(None);
     };
@@ -94,27 +102,48 @@ fn fetch_latest(current: &str) -> Result<Option<Asset>, String> {
     }))
 }
 
+/// Đuôi tên gói cài của nền tảng này, khớp tên file Tauri tạo ra trong CI.
+fn asset_suffix() -> String {
+    if cfg!(target_os = "windows") {
+        "_x64-setup.exe".into()
+    } else if cfg!(target_os = "macos") {
+        "_universal.dmg".into()
+    } else {
+        let arch = match std::env::consts::ARCH {
+            "x86_64" => "amd64",
+            "aarch64" => "arm64",
+            a => a,
+        };
+        format!("_{arch}.deb")
+    }
+}
+
 pub fn check(current: &str) -> Result<Option<UpdateInfo>, String> {
     Ok(fetch_latest(current)?.map(|a| a.info))
 }
 
 fn download(a: &Asset) -> Result<PathBuf, String> {
-    let resp = agent(300).get(&a.url).call().map_err(|e| format!("Tải bản cập nhật lỗi: {e}"))?;
+    let dl_err = |e: &dyn std::fmt::Display| format!("{}: {e}", t("Tải bản cập nhật lỗi", "Download failed"));
+    let resp = agent(300).get(&a.url).call().map_err(|e| dl_err(&e))?;
     let mut buf = Vec::with_capacity(a.info.size as usize);
     resp.into_reader()
         .take(MAX_SIZE)
         .read_to_end(&mut buf)
-        .map_err(|e| format!("Tải bản cập nhật lỗi: {e}"))?;
+        .map_err(|e| dl_err(&e))?;
     let hash = Sha256::digest(&buf);
     let hex: String = hash.iter().map(|b| format!("{b:02x}")).collect();
     if hex != a.sha256 {
-        return Err("File tải về không khớp mã SHA-256 của GitHub, đã huỷ cập nhật".into());
+        return Err(t(
+            "File tải về không khớp mã SHA-256 của GitHub, đã huỷ cập nhật",
+            "Downloaded file does not match GitHub's SHA-256, update cancelled",
+        ));
     }
     // thư mục tạm riêng; apt (user _apt) cần đọc được file nên để quyền 0644
     let dir = std::env::temp_dir().join(format!("reader-update-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let path = dir.join(format!("Reader_{}.deb", a.info.version));
+    let ext = a.url.rsplit('.').next().unwrap_or("bin");
+    let path = dir.join(format!("Reader_{}.{ext}", a.info.version));
     std::fs::write(&path, &buf).map_err(|e| e.to_string())?;
     #[cfg(unix)]
     {
@@ -125,26 +154,51 @@ fn download(a: &Asset) -> Result<PathBuf, String> {
     Ok(path)
 }
 
-/// Tải và cài bản mới nhất. Trả về số phiên bản đã cài.
-pub fn apply(current: &str) -> Result<String, String> {
-    let a = fetch_latest(current)?.ok_or("Đang dùng bản mới nhất")?;
+/// Tải và cài bản mới nhất.
+pub fn apply(current: &str) -> Result<Applied, String> {
+    let a = fetch_latest(current)?.ok_or_else(|| t("Đang dùng bản mới nhất", "Already up to date"))?;
     let path = download(&a)?;
+    let version = a.info.version.clone();
+    install(&path).map(|mode| Applied { version, mode })
+}
+
+#[cfg(target_os = "linux")]
+fn install(path: &std::path::Path) -> Result<&'static str, String> {
     let out = std::process::Command::new("pkexec")
         .args(["apt-get", "install", "-y"])
-        .arg(&path)
+        .arg(path)
         .output()
-        .map_err(|e| format!("Không chạy được pkexec: {e}"))?;
-    let _ = std::fs::remove_dir_all(path.parent().unwrap_or(&path));
+        .map_err(|e| format!("{}: {e}", t("Không chạy được pkexec", "Could not run pkexec")))?;
+    let _ = std::fs::remove_dir_all(path.parent().unwrap_or(path));
     match out.status.code() {
-        Some(0) => Ok(a.info.version),
-        // 126: người dùng bấm Huỷ ở hộp thoại mật khẩu, 127: không xác thực được
-        Some(126) | Some(127) => Err("Đã huỷ cập nhật".into()),
+        Some(0) => Ok("installed"),
+        // 126: bấm Huỷ ở hộp thoại mật khẩu, 127: không xác thực được
+        Some(126) | Some(127) => Err(t("Đã huỷ cập nhật", "Update cancelled")),
         _ => {
             let err = String::from_utf8_lossy(&out.stderr);
-            let last = err.lines().filter(|l| !l.trim().is_empty()).last().unwrap_or("lỗi không rõ");
-            Err(format!("Cài bản cập nhật lỗi: {last}"))
+            let last = err.lines().filter(|l| !l.trim().is_empty()).last().unwrap_or("?");
+            Err(format!("{}: {last}", t("Cài bản cập nhật lỗi", "Install failed")))
         }
     }
+}
+
+/// Windows: mở bộ cài NSIS; app thoát ngay sau đó (frontend gọi exit_app) để bộ cài thay file.
+#[cfg(target_os = "windows")]
+fn install(path: &std::path::Path) -> Result<&'static str, String> {
+    std::process::Command::new(path)
+        .spawn()
+        .map_err(|e| format!("{}: {e}", t("Không mở được bộ cài", "Could not start the installer")))?;
+    Ok("launched")
+}
+
+/// macOS: mở .dmg trong Finder; ứng dụng chưa ký nên không tự thay thế được trong /Applications.
+#[cfg(target_os = "macos")]
+fn install(path: &std::path::Path) -> Result<&'static str, String> {
+    std::process::Command::new("open")
+        .arg(path)
+        .spawn()
+        .map_err(|e| format!("{}: {e}", t("Không mở được file .dmg", "Could not open the .dmg")))?;
+    Ok("opened")
 }
 
 #[cfg(test)]

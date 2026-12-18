@@ -17,6 +17,8 @@ export const api = {
   listFonts: () => invoke<string[]>("list_fonts"),
   appVersion: () => invoke<string>("app_info"),
   checkUpdate: () => invoke<UpdateInfo | null>("check_update"),
-  applyUpdate: () => invoke<string>("apply_update"),
+  applyUpdate: () => invoke<{ version: string; mode: "installed" | "launched" | "opened" }>("apply_update"),
   restartApp: () => invoke<void>("restart_app"),
+  exitApp: () => invoke<void>("exit_app"),
+  setLang: (lang: string) => invoke<void>("set_lang", { lang }),
 };

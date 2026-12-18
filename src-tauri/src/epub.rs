@@ -1,5 +1,6 @@
 //! Đọc EPUB 2/3: container.xml → OPF → spine + mục lục → các khối nội dung.
 
+use crate::i18n::t as tr;
 use crate::model::{Block, Book, Chapter, Span};
 use ego_tree::NodeRef;
 use scraper::{Html, Node, Selector};
@@ -92,26 +93,26 @@ struct ManifestItem {
 type TocEntry = (String, Option<String>, String);
 
 pub fn parse(path: &str) -> Result<Book, String> {
-    let file = File::open(path).map_err(|e| format!("Không mở được file: {e}"))?;
-    let mut zip = zip::ZipArchive::new(file).map_err(|e| format!("EPUB hỏng: {e}"))?;
+    let file = File::open(path).map_err(|e| format!("{}: {e}", tr("Không mở được file", "Cannot open file")))?;
+    let mut zip = zip::ZipArchive::new(file).map_err(|e| format!("{}: {e}", tr("EPUB hỏng", "Broken EPUB")))?;
 
     // 1. container.xml → OPF
     let container = read_text(&mut zip, "META-INF/container.xml")
-        .ok_or("Thiếu META-INF/container.xml")?;
+        .ok_or_else(|| tr("Thiếu META-INF/container.xml", "Missing META-INF/container.xml"))?;
     let cdoc = roxmltree::Document::parse_with_options(&container, xml_opts())
-        .map_err(|e| format!("container.xml lỗi: {e}"))?;
+        .map_err(|e| format!("{}: {e}", tr("container.xml lỗi", "Invalid container.xml")))?;
     let opf_path = cdoc
         .descendants()
         .find(|n| n.tag_name().name() == "rootfile")
         .and_then(|n| n.attribute("full-path"))
-        .ok_or("Không tìm thấy rootfile")?
+        .ok_or_else(|| tr("Không tìm thấy rootfile", "rootfile not found"))?
         .to_string();
     let opf_dir = dir_of(&opf_path);
 
     // 2. OPF
-    let opf = read_text(&mut zip, &opf_path).ok_or("Không đọc được OPF")?;
+    let opf = read_text(&mut zip, &opf_path).ok_or_else(|| tr("Không đọc được OPF", "Cannot read OPF"))?;
     let odoc = roxmltree::Document::parse_with_options(&opf, xml_opts())
-        .map_err(|e| format!("OPF lỗi: {e}"))?;
+        .map_err(|e| format!("{}: {e}", tr("OPF lỗi", "Invalid OPF")))?;
 
     let mut title = String::new();
     let mut author = String::new();
@@ -198,19 +199,19 @@ pub fn parse(path: &str) -> Result<Book, String> {
 
     for (i, c) in chapters.iter_mut().enumerate() {
         if c.title.trim().is_empty() {
-            c.title = format!("Phần {}", i + 1);
+            c.title = format!("{} {}", tr("Phần", "Part"), i + 1);
         }
     }
 
     if chapters.is_empty() {
-        return Err("Không tìm thấy nội dung chữ trong EPUB".into());
+        return Err(tr("Không tìm thấy nội dung chữ trong EPUB", "No text found in this EPUB"));
     }
 
     if title.is_empty() {
         title = std::path::Path::new(path)
             .file_stem()
             .map(|s| s.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "Không tên".into());
+            .unwrap_or_else(|| tr("Không tên", "Untitled"));
     }
 
     Ok(Book {

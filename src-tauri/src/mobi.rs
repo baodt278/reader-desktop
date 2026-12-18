@@ -1,6 +1,7 @@
 //! Đọc MOBI / PRC (Mobipocket, không DRM): giải nén PalmDOC hoặc HUFF/CDIC,
 //! dựng mục lục từ các liên kết `filepos`, rồi trích khối như EPUB.
 
+use crate::i18n::t as tr;
 use crate::epub;
 use crate::model::Book;
 use crate::textbook;
@@ -89,7 +90,7 @@ struct Huff {
 impl Huff {
     fn new(huff: &[u8], cdics: &[&[u8]]) -> Result<Huff, String> {
         if huff.get(0..4) != Some(b"HUFF") {
-            return Err("Bảng HUFF hỏng".into());
+            return Err(tr("Bảng HUFF hỏng", "Broken HUFF table"));
         }
         let off1 = u32_at(huff, 8).ok_or("HUFF")? as usize;
         let off2 = u32_at(huff, 12).ok_or("HUFF")? as usize;
@@ -113,7 +114,7 @@ impl Huff {
         let mut dict = Vec::new();
         for c in cdics {
             if c.get(0..4) != Some(b"CDIC") {
-                return Err("Bảng CDIC hỏng".into());
+                return Err(tr("Bảng CDIC hỏng", "Broken CDIC table"));
             }
             let hlen = u32_at(c, 4).ok_or("CDIC")? as usize;
             let total = u32_at(c, 8).ok_or("CDIC")? as usize;
@@ -191,11 +192,11 @@ struct Raw {
 }
 
 fn read_raw(data: &[u8]) -> Result<Raw, String> {
-    let bad = || "File MOBI hỏng".to_string();
+    let bad = || tr("File MOBI hỏng", "Broken MOBI file");
     let kind = data.get(60..68).ok_or_else(bad)?;
     let is_mobi = kind == b"BOOKMOBI";
     if !is_mobi && kind != b"TEXtREAd" {
-        return Err("Không phải file MOBI/PRC (có thể là AZW3/KFX — chưa hỗ trợ)".into());
+        return Err(tr("Không phải file MOBI/PRC (có thể là AZW3/KFX — chưa hỗ trợ)", "Not a MOBI/PRC file (AZW3/KFX are not supported yet)"));
     }
     let count = u16_at(data, 76).ok_or_else(bad)? as usize;
     let mut offs = Vec::with_capacity(count + 1);
@@ -216,7 +217,7 @@ fn read_raw(data: &[u8]) -> Result<Raw, String> {
     let text_recs = u16_at(r0, 8).ok_or_else(bad)? as usize;
     let encryption = u16_at(r0, 12).unwrap_or(0);
     if encryption != 0 {
-        return Err("Sách MOBI có DRM, không đọc được".into());
+        return Err(tr("Sách MOBI có DRM, không đọc được", "This MOBI book is DRM-protected and cannot be opened"));
     }
 
     let mut utf8 = false;
@@ -290,7 +291,7 @@ fn read_raw(data: &[u8]) -> Result<Raw, String> {
             1 => text.extend_from_slice(r),
             2 => palmdoc(r, &mut text),
             17480 => huff.as_mut().unwrap().unpack(r, &mut text, 0),
-            c => return Err(format!("Kiểu nén MOBI không hỗ trợ ({c})")),
+            c => return Err(format!("{} ({c})", tr("Kiểu nén MOBI không hỗ trợ", "Unsupported MOBI compression"))),
         }
     }
     if text_len > 0 && text.len() > text_len {
@@ -353,7 +354,7 @@ fn looks_like_note(t: &str) -> bool {
 }
 
 pub fn parse(path: &str) -> Result<Book, String> {
-    let data = std::fs::read(path).map_err(|e| format!("Không mở được file: {e}"))?;
+    let data = std::fs::read(path).map_err(|e| format!("{}: {e}", tr("Không mở được file", "Cannot open file")))?;
     let raw = read_raw(&data)?;
     let title = if raw.title.is_empty() { textbook::file_stem(path) } else { raw.title.clone() };
 
@@ -407,7 +408,7 @@ pub fn parse(path: &str) -> Result<Book, String> {
     };
 
     if chapters.is_empty() {
-        return Err("Không tìm thấy nội dung chữ trong MOBI".into());
+        return Err(tr("Không tìm thấy nội dung chữ trong MOBI", "No text found in this MOBI"));
     }
     Ok(Book {
         id: String::new(),

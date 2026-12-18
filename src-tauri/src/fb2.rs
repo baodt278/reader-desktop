@@ -1,21 +1,22 @@
 //! Đọc FictionBook 2 (.fb2, .fb2.zip): mỗi <section> có tiêu đề là một chương.
 
+use crate::i18n::t as tr;
 use crate::model::{Block, Book, Chapter, Span};
 use crate::textbook::{self, push, LINE};
 use roxmltree::Node;
 use std::io::Read;
 
 fn read_bytes(path: &str) -> Result<Vec<u8>, String> {
-    let data = std::fs::read(path).map_err(|e| format!("Không mở được file: {e}"))?;
+    let data = std::fs::read(path).map_err(|e| format!("{}: {e}", tr("Không mở được file", "Cannot open file")))?;
     if !data.starts_with(b"PK") {
         return Ok(data);
     }
     // .fb2.zip / .fbz: lấy file .fb2 đầu tiên trong gói
-    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(data)).map_err(|e| format!("File nén hỏng: {e}"))?;
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(data)).map_err(|e| format!("{}: {e}", tr("File nén hỏng", "Broken archive")))?;
     let name = (0..zip.len())
         .filter_map(|i| zip.by_index(i).ok().map(|f| f.name().to_string()))
         .find(|n| n.to_lowercase().ends_with(".fb2"))
-        .ok_or("Không thấy file .fb2 trong gói nén")?;
+        .ok_or_else(|| tr("Không thấy file .fb2 trong gói nén", "No .fb2 file in the archive"))?;
     let mut buf = Vec::new();
     zip.by_name(&name).map_err(|e| e.to_string())?.read_to_end(&mut buf).map_err(|e| e.to_string())?;
     Ok(buf)
@@ -191,7 +192,7 @@ pub fn parse(path: &str) -> Result<Book, String> {
     let bytes = read_bytes(path)?;
     let xml = decode(&bytes);
     let opts = roxmltree::ParsingOptions { allow_dtd: true, ..Default::default() };
-    let doc = roxmltree::Document::parse_with_options(&xml, opts).map_err(|e| format!("FB2 lỗi: {e}"))?;
+    let doc = roxmltree::Document::parse_with_options(&xml, opts).map_err(|e| format!("{}: {e}", tr("FB2 lỗi", "Invalid FB2")))?;
     let root = doc.root_element();
 
     let mut title = String::new();
@@ -222,7 +223,7 @@ pub fn parse(path: &str) -> Result<Book, String> {
         let notes = bi > 0 || body.attribute("name").is_some_and(|n| n == "notes" || n == "comments");
         if notes {
             main_end.get_or_insert(ctx.chapters.len());
-            let t = child(&body, "title").map(|t| plain(&t)).filter(|t| !t.is_empty()).unwrap_or_else(|| "Chú thích".into());
+            let t = child(&body, "title").map(|t| plain(&t)).filter(|t| !t.is_empty()).unwrap_or_else(|| tr("Chú thích", "Notes"));
             ctx.flat = false;
             ctx.chapters.push(Chapter { title: t.clone(), blocks: textbook::text_block("h", Some(1), &t).into_iter().collect() });
             ctx.flat = true;
@@ -254,7 +255,7 @@ pub fn parse(path: &str) -> Result<Book, String> {
     }
     let chapters = textbook::finish(chapters, &title);
     if chapters.is_empty() {
-        return Err("Không tìm thấy nội dung chữ trong FB2".into());
+        return Err(tr("Không tìm thấy nội dung chữ trong FB2", "No text found in this FB2"));
     }
     Ok(Book {
         id: String::new(),

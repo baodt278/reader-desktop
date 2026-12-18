@@ -448,3 +448,11 @@ kbd {
   z-index: 70;
   pointer-events: none;
 }
+
+/* ---------------------------------------------------------------- macOS */
+/* Mac dùng nút cửa sổ gốc (đèn giao thông, titleBarStyle "Overlay"): bỏ nút tự vẽ, chừa chỗ bên trái */
+.mac #winctl { display: none; }
+.mac .panel-drag { display: none; }
+.mac .side-top { padding-left: 78px; }
+.mac #app.no-side .main-head { padding-left: 82px; }
+.mac #app.no-panel .main-head { padding-right: 16px; }
