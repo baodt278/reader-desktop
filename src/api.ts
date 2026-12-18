@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { Book, DirNode, LibEntry, Progress, Settings } from "./types";
+import type { Book, DirNode, LibEntry, Progress, Settings, UpdateInfo } from "./types";
 
 export const api = {
   importBook: (path: string) => invoke<Book>("import_book", { path }),
@@ -15,4 +15,8 @@ export const api = {
   defaultDir: () => invoke<string>("default_dir"),
   scanDir: (path: string) => invoke<DirNode>("scan_dir", { path }),
   listFonts: () => invoke<string[]>("list_fonts"),
+  appVersion: () => invoke<string>("app_info"),
+  checkUpdate: () => invoke<UpdateInfo | null>("check_update"),
+  applyUpdate: () => invoke<string>("apply_update"),
+  restartApp: () => invoke<void>("restart_app"),
 };

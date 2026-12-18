@@ -42,8 +42,20 @@ export interface Settings {
   theme: Theme;
   sidebar: boolean;
   toc: boolean;
+  /** tự kiểm tra bản mới trên GitHub (tối đa 1 lần/ngày) */
+  autoUpdate: boolean;
+  /** thời điểm kiểm tra gần nhất (ms) */
+  lastUpdateCheck: number;
   /** các thư mục đang được mở rộng trong cây */
   expanded: string[];
 }
 export interface FileNode { name: string; path: string; size: number; mtime: number }
 export interface DirNode { name: string; path: string; dirs: DirNode[]; files: FileNode[] }
+
+export interface UpdateInfo {
+  version: string;
+  current: string;
+  notes: string;
+  page: string;
+  size: number;
+}

@@ -43,6 +43,15 @@ if (import.meta.env.DEV && !("__TAURI_INTERNALS__" in window)) {
   mockIPC(
     async (cmd, a: any) => {
       switch (cmd) {
+        // ?update: giả lập có bản mới; ?update=fail: giả lập bấm Huỷ ở hộp thoại mật khẩu
+        case "app_info": return "0.0.0-dev";
+        case "check_update":
+          return q.has("update") ? { version: "9.9.9", current: "0.0.0-dev", notes: "Bản thử", page: "", size: 4_200_000 } : null;
+        case "apply_update":
+          await new Promise((r) => setTimeout(r, 1500));
+          if (q.get("update") === "fail") throw "Đã huỷ cập nhật";
+          return "9.9.9";
+        case "restart_app": return location.reload();
         case "list_fonts": return ["DejaVu Sans", "Noto Sans", "Noto Serif", "Ubuntu"];
         case "default_dir": return demo ? DEMO_DIR : "/home/dev/Documents";
         case "scan_dir": {

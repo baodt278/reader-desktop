@@ -1,0 +1,172 @@
+//! Tự cập nhật từ GitHub Releases: kiểm tra bản mới, tải gói .deb (đối chiếu SHA-256 do GitHub
+//! công bố), cài bằng `pkexec apt-get install` — Ubuntu hiện hộp thoại hỏi mật khẩu.
+
+use serde::Serialize;
+use sha2::{Digest, Sha256};
+use std::io::Read;
+use std::path::PathBuf;
+use std::time::Duration;
+
+const LATEST: &str = "https://api.github.com/repos/baodt278/reader-desktop/releases/latest";
+const DOWNLOAD_PREFIX: &str = "https://github.com/baodt278/reader-desktop/releases/download/";
+const MAX_SIZE: u64 = 200 * 1024 * 1024;
+
+#[derive(Serialize, Clone)]
+pub struct UpdateInfo {
+    pub version: String,
+    pub current: String,
+    pub notes: String,
+    pub page: String,
+    pub size: u64,
+}
+
+struct Asset {
+    info: UpdateInfo,
+    url: String,
+    sha256: String,
+}
+
+fn agent(timeout: u64) -> ureq::Agent {
+    ureq::AgentBuilder::new()
+        .timeout_connect(Duration::from_secs(10))
+        .timeout(Duration::from_secs(timeout))
+        .user_agent("reader-desktop-updater")
+        .build()
+}
+
+/// "v0.1.10" → [0, 1, 10]
+fn parse_version(v: &str) -> Vec<u64> {
+    v.trim()
+        .trim_start_matches('v')
+        .split(|c: char| c == '.' || c == '-' || c == '+')
+        .take(3)
+        .map(|p| p.parse().unwrap_or(0))
+        .collect()
+}
+
+pub fn is_newer(latest: &str, current: &str) -> bool {
+    parse_version(latest) > parse_version(current)
+}
+
+fn fetch_latest(current: &str) -> Result<Option<Asset>, String> {
+    let body = agent(20)
+        .get(LATEST)
+        .set("Accept", "application/vnd.github+json")
+        .call()
+        .map_err(|e| format!("Không kiểm tra được bản mới: {e}"))?
+        .into_string()
+        .map_err(|e| e.to_string())?;
+    let v: serde_json::Value = serde_json::from_str(&body).map_err(|e| e.to_string())?;
+    let tag = v["tag_name"].as_str().unwrap_or_default();
+    if tag.is_empty() || v["draft"].as_bool() == Some(true) || v["prerelease"].as_bool() == Some(true) {
+        return Ok(None);
+    }
+    if !is_newer(tag, current) {
+        return Ok(None);
+    }
+    let arch = match std::env::consts::ARCH {
+        "x86_64" => "amd64",
+        "aarch64" => "arm64",
+        a => a,
+    };
+    // bản phát hành mới mà CI chưa đính kèm xong .deb thì coi như chưa có
+    let Some(asset) = v["assets"].as_array().into_iter().flatten().find(|a| {
+        let n = a["name"].as_str().unwrap_or_default();
+        n.ends_with(&format!("_{arch}.deb"))
+    }) else {
+        return Ok(None);
+    };
+    let url = asset["browser_download_url"].as_str().unwrap_or_default().to_string();
+    let sha256 = asset["digest"].as_str().unwrap_or_default().trim_start_matches("sha256:").to_lowercase();
+    if !url.starts_with(DOWNLOAD_PREFIX) || sha256.len() != 64 {
+        return Ok(None);
+    }
+    Ok(Some(Asset {
+        info: UpdateInfo {
+            version: tag.trim_start_matches('v').to_string(),
+            current: current.to_string(),
+            notes: v["body"].as_str().unwrap_or_default().to_string(),
+            page: v["html_url"].as_str().unwrap_or_default().to_string(),
+            size: asset["size"].as_u64().unwrap_or(0),
+        },
+        url,
+        sha256,
+    }))
+}
+
+pub fn check(current: &str) -> Result<Option<UpdateInfo>, String> {
+    Ok(fetch_latest(current)?.map(|a| a.info))
+}
+
+fn download(a: &Asset) -> Result<PathBuf, String> {
+    let resp = agent(300).get(&a.url).call().map_err(|e| format!("Tải bản cập nhật lỗi: {e}"))?;
+    let mut buf = Vec::with_capacity(a.info.size as usize);
+    resp.into_reader()
+        .take(MAX_SIZE)
+        .read_to_end(&mut buf)
+        .map_err(|e| format!("Tải bản cập nhật lỗi: {e}"))?;
+    let hash = Sha256::digest(&buf);
+    let hex: String = hash.iter().map(|b| format!("{b:02x}")).collect();
+    if hex != a.sha256 {
+        return Err("File tải về không khớp mã SHA-256 của GitHub, đã huỷ cập nhật".into());
+    }
+    // thư mục tạm riêng; apt (user _apt) cần đọc được file nên để quyền 0644
+    let dir = std::env::temp_dir().join(format!("reader-update-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let path = dir.join(format!("Reader_{}.deb", a.info.version));
+    std::fs::write(&path, &buf).map_err(|e| e.to_string())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755));
+        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644));
+    }
+    Ok(path)
+}
+
+/// Tải và cài bản mới nhất. Trả về số phiên bản đã cài.
+pub fn apply(current: &str) -> Result<String, String> {
+    let a = fetch_latest(current)?.ok_or("Đang dùng bản mới nhất")?;
+    let path = download(&a)?;
+    let out = std::process::Command::new("pkexec")
+        .args(["apt-get", "install", "-y"])
+        .arg(&path)
+        .output()
+        .map_err(|e| format!("Không chạy được pkexec: {e}"))?;
+    let _ = std::fs::remove_dir_all(path.parent().unwrap_or(&path));
+    match out.status.code() {
+        Some(0) => Ok(a.info.version),
+        // 126: người dùng bấm Huỷ ở hộp thoại mật khẩu, 127: không xác thực được
+        Some(126) | Some(127) => Err("Đã huỷ cập nhật".into()),
+        _ => {
+            let err = String::from_utf8_lossy(&out.stderr);
+            let last = err.lines().filter(|l| !l.trim().is_empty()).last().unwrap_or("lỗi không rõ");
+            Err(format!("Cài bản cập nhật lỗi: {last}"))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn compares_versions() {
+        assert!(is_newer("v0.1.10", "0.1.9"));
+        assert!(is_newer("v0.2.0", "0.1.12"));
+        assert!(!is_newer("v0.1.5", "0.1.5"));
+        assert!(!is_newer("v0.1.4", "0.1.5"));
+    }
+
+    /// Cần mạng: `cargo test --lib update -- --ignored`. Chỉ tải và kiểm tra SHA-256, không cài.
+    #[test]
+    #[ignore]
+    fn downloads_latest_from_github() {
+        let a = fetch_latest("0.0.1").unwrap().expect("có bản mới");
+        let path = download(&a).unwrap();
+        assert!(std::fs::metadata(&path).unwrap().len() > 1_000_000);
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+        assert!(check("999.0.0").unwrap().is_none());
+    }
+}

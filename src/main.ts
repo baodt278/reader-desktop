@@ -13,7 +13,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { api } from "./api";
 import { icons } from "./icons";
 import { blockText, countWords, fold } from "./text";
-import type { Block, Book, DirNode, LibEntry, Progress, Settings, Span, Theme } from "./types";
+import type { Block, Book, DirNode, LibEntry, Progress, Settings, Span, Theme, UpdateInfo } from "./types";
 
 const DEFAULTS: Settings = {
   folder: "",
@@ -24,6 +24,8 @@ const DEFAULTS: Settings = {
   uiFont: "Nunito Sans Variable",
   align: "left",
   scroll: "chapter",
+  autoUpdate: true,
+  lastUpdateCheck: 0,
   theme: "auto",
   sidebar: true,
   toc: false,
@@ -83,6 +85,7 @@ function shell() {
       </div>
       <div id="tree"></div>
     </div>
+    <div id="update" hidden></div>
     <div class="side-foot">
       <span class="ellipsis dim" id="folder-path"></span>
     </div>
@@ -848,6 +851,11 @@ function renderAaPop() {
   row("Căn lề", btn("Trái", () => changeSetting("align", "left"), s.align === "left"), btn("Đều hai bên", () => changeSetting("align", "justify"), s.align === "justify"));
   const themes: [Theme, string][] = [["auto", "Tự động"], ["light", "Sáng"], ["sepia", "Giấy"], ["dark", "Tối"]];
   row("Nền", ...themes.map(([t, l]) => btn(l, () => changeSetting("theme", t), s.theme === t)));
+  row(
+    appVersion ? `Cập nhật · ${appVersion}` : "Cập nhật",
+    btn("Tự kiểm tra", () => changeSetting("autoUpdate", !s.autoUpdate), s.autoUpdate),
+    btn("Kiểm tra ngay", () => checkUpdate(true)),
+  );
   const reset = el("button", "reset", "Khôi phục mặc định");
   reset.onclick = () => {
     st.settings.lineHeight = DEFAULTS.lineHeight;
@@ -1051,8 +1059,80 @@ async function init() {
   renderAll();
   api.listFonts().then((f) => (systemFonts = f)).catch(() => {});
   await loadTree();
+  api.appVersion().then((v) => (appVersion = v)).catch(() => {});
   // mở lại cuốn đọc gần nhất, đúng chỗ đang đọc
   if (st.lib[0]) await openEntry(st.lib[0].id);
+  // kiểm tra bản mới sau khi đã mở sách, tối đa một lần mỗi ngày
+  if (st.settings.autoUpdate && Date.now() - (st.settings.lastUpdateCheck || 0) > 24 * 3600 * 1000) {
+    setTimeout(() => checkUpdate(false), 3000);
+  }
+}
+
+// =============================================================== cập nhật
+
+let appVersion = "";
+let updating = false;
+
+/** manual: người dùng bấm "Kiểm tra ngay" → báo cả khi không có bản mới hoặc lỗi mạng. */
+async function checkUpdate(manual: boolean) {
+  if (updating) return;
+  if (manual) toast("Đang kiểm tra bản mới…");
+  try {
+    const info = await api.checkUpdate();
+    st.settings.lastUpdateCheck = Date.now();
+    saveSettings();
+    if (info) showUpdate(info);
+    else if (manual) toast(`Đang dùng bản mới nhất${appVersion ? ` (${appVersion})` : ""}`);
+  } catch (e) {
+    if (manual) toast(String(e));
+  }
+}
+
+function showUpdate(info: UpdateInfo) {
+  const box = $("#update");
+  box.innerHTML = "";
+  box.hidden = false;
+  const head = el("div", "up-head");
+  head.append(el("span", "spark"), el("strong", "", `Có bản mới ${info.version}`));
+  const sub = el("div", "up-sub dim", `Đang dùng ${info.current}${info.size ? ` · ${(info.size / 1048576).toFixed(1)} MB` : ""}`);
+  sub.title = info.notes;
+  const actions = el("div", "up-actions");
+  const later = el("button", "seg", "Để sau");
+  later.onclick = () => (box.hidden = true);
+  const go = el("button", "seg on", "Cập nhật");
+  go.onclick = () => runUpdate(info);
+  actions.append(later, go);
+  box.append(head, sub, actions);
+}
+
+async function runUpdate(info: UpdateInfo) {
+  if (updating) return;
+  updating = true;
+  const box = $("#update");
+  box.innerHTML = "";
+  const th = el("div", "thinking");
+  th.append(el("span", "spark"), el("span", "shimmer", `Đang tải và cài ${info.version}…`));
+  box.append(th, el("div", "up-sub dim", "Ubuntu sẽ hỏi mật khẩu để cài."));
+  try {
+    const v = await api.applyUpdate();
+    // ghi vị trí đọc trước khi mở lại app
+    clearTimeout(saveTimer);
+    if (st.book) await api.setProgress(st.book.id, { ...st.pos, pct: pctOf(st.pos) }).catch(() => {});
+    await api.saveSettings(st.settings).catch(() => {});
+    box.innerHTML = "";
+    const head = el("div", "up-head");
+    head.append(el("strong", "", `Đã cài bản ${v}`));
+    const actions = el("div", "up-actions");
+    const restart = el("button", "seg on", "Mở lại để dùng bản mới");
+    restart.onclick = () => api.restartApp();
+    actions.append(restart);
+    box.append(head, actions);
+  } catch (e) {
+    toast(String(e));
+    showUpdate(info);
+  } finally {
+    updating = false;
+  }
 }
 
 init();

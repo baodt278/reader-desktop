@@ -6,13 +6,14 @@ mod rtf;
 mod scan;
 mod textbook;
 mod txt;
+mod update;
 
 use model::{Book, LibEntry};
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
-use tauri::{ipc::Response, Manager, State};
+use tauri::{ipc::Response, AppHandle, Manager, State};
 
 struct Store {
     dir: PathBuf,
@@ -247,6 +248,34 @@ async fn scan_dir(path: String) -> Result<scan::DirNode, String> {
     tauri::async_runtime::spawn_blocking(move || scan::scan(&p)).await.map_err(err)
 }
 
+fn app_version(app: &AppHandle) -> String {
+    app.package_info().version.to_string()
+}
+
+/// Bản mới trên GitHub Releases (None nếu đang dùng bản mới nhất).
+#[tauri::command]
+async fn check_update(app: AppHandle) -> Result<Option<update::UpdateInfo>, String> {
+    let v = app_version(&app);
+    tauri::async_runtime::spawn_blocking(move || update::check(&v)).await.map_err(err)?
+}
+
+/// Tải bản mới, đối chiếu SHA-256, cài bằng pkexec. Trả về số phiên bản đã cài.
+#[tauri::command]
+async fn apply_update(app: AppHandle) -> Result<String, String> {
+    let v = app_version(&app);
+    tauri::async_runtime::spawn_blocking(move || update::apply(&v)).await.map_err(err)?
+}
+
+#[tauri::command]
+fn app_info(app: AppHandle) -> String {
+    app_version(&app)
+}
+
+#[tauri::command]
+fn restart_app(app: AppHandle) {
+    app.restart();
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -272,7 +301,11 @@ pub fn run() {
             save_settings,
             default_dir,
             scan_dir,
-            list_fonts
+            list_fonts,
+            check_update,
+            apply_update,
+            app_info,
+            restart_app
         ])
         .run(tauri::generate_context!())
         .expect("error while running app");
