@@ -450,27 +450,38 @@ function renderContent() {
     $("#title").textContent = "Reader";
     return;
   }
+  // hiển thị liền mạch: chỉ dựng chương hiện tại, chương trước/sau được nạp dần khi cuộn (fillChapters)
   const ci = st.pos.chapter;
+  loaded = { from: ci, to: ci };
+  c.append(chapterSection(ci));
+  const end = el("div", "book-end dim", "Hết sách");
+  end.id = "book-end";
+  c.append(end);
+  syncBookEnd();
+  updateTitle();
+}
+
+/** Một chương trong vùng đọc: <section data-ch>, các khối bên trong có data-i. */
+function chapterSection(ci: number): HTMLElement {
   const ch = chapters()[ci];
+  const sec = el("section", "chap");
+  sec.dataset.ch = String(ci);
+  // chương không tự có tiêu đề (hay gặp ở PDF) thì thêm tiêu đề để thấy ranh giới chương
+  if (ch.blocks[0]?.k !== "h") sec.append(el("div", "chap-title", ch.title));
   const art = el("article", "article");
   art.append(renderBlocks(ch.blocks));
-  c.append(art);
+  sec.append(art);
+  return sec;
+}
 
-  const nav = el("div", "chapter-nav");
-  if (ci > 0) {
-    const prev = el("button", "nav-btn");
-    prev.append(el("span", "dim", "← Chương trước"), el("span", "", chapters()[ci - 1].title));
-    prev.onclick = () => gotoChapter(ci - 1);
-    nav.append(prev);
-  } else nav.append(el("span"));
-  if (ci + 1 < chapters().length) {
-    const next = el("button", "nav-btn right");
-    next.append(el("span", "dim", "Chương sau →"), el("span", "", chapters()[ci + 1].title));
-    next.onclick = () => gotoChapter(ci + 1);
-    nav.append(next);
-  } else nav.append(el("span", "end dim", "Hết sách"));
-  c.append(nav);
+function syncBookEnd() {
+  const e = document.getElementById("book-end");
+  if (e) e.hidden = loaded.to < chapters().length - 1;
+}
 
+function updateTitle() {
+  if (!st.book) return;
+  const ch = chapters()[st.pos.chapter];
   $("#title").innerHTML = "";
   $("#title").append(el("span", "", st.book.title), el("span", "dim", `  ·  ${ch.title}`));
   win.setTitle(`${ch.title} — ${st.book.title}`).catch(() => {});
@@ -494,7 +505,9 @@ function renderStatus() {
     $("#s-pct").textContent = "";
     return;
   }
-  $("#s-chapter").textContent = `Chương ${st.pos.chapter + 1}/${chapters().length}`;
+  // chỉ ghi số thứ tự: tên chương (vd "Chương 19") có thể lệch số với vị trí khi sách có phần "Mở đầu"
+  $("#s-chapter").textContent = `${st.pos.chapter + 1}/${chapters().length}`;
+  $("#s-chapter").title = chapters()[st.pos.chapter]?.title ?? "";
   const p = Math.round(pctOf(st.pos) * 100);
   $("#s-meter").style.width = `${p}%`;
   $("#s-pct").textContent = `${p}%`;
@@ -562,15 +575,19 @@ function runSearch(q: string) {
 }
 
 function setPanel(on: boolean) {
-  const keep = st.pos.block;
+  const keep = { ...st.pos };
   st.settings.toc = on;
   saveSettings();
   applySettings();
   renderPanel();
-  if (st.book) requestAnimationFrame(() => scrollToBlock(keep));
+  if (st.book) requestAnimationFrame(() => scrollToBlock(keep.chapter, keep.block));
 }
 
 // =============================================================== điều hướng & cuộn
+
+/** Các chương đang có trong vùng đọc (liền nhau). */
+let loaded = { from: 0, to: -1 };
+const MAX_LOADED = 5;
 
 function gotoChapter(c: number) {
   if (!st.book || c < 0 || c >= chapters().length) return;
@@ -578,51 +595,110 @@ function gotoChapter(c: number) {
   renderContent();
   renderPanel();
   renderStatus();
+  ignoreScroll = true;
   $("#scroller").scrollTop = 0;
+  fillChapters();
+  requestAnimationFrame(() => (ignoreScroll = false));
   saveProgress();
 }
 
 function gotoBlock(c: number, i: number, flash = false) {
   if (!st.book) return;
-  if (c !== st.pos.chapter) {
-    st.pos = { chapter: c, block: i };
-    renderContent();
-    renderPanel();
-  }
-  st.pos.block = i;
-  scrollToBlock(i, flash);
+  const changed = c !== st.pos.chapter;
+  st.pos = { chapter: c, block: i };
+  if (c < loaded.from || c > loaded.to) renderContent();
+  else if (changed) updateTitle();
+  if (changed) renderPanel();
+  scrollToBlock(c, i, flash);
   renderStatus();
   saveProgress();
 }
 
-function scrollToBlock(i: number, flash = false) {
-  const e = document.querySelector<HTMLElement>(`#content [data-i="${i}"]`);
+function sectionOf(c: number) {
+  return document.querySelector<HTMLElement>(`#content .chap[data-ch="${c}"]`);
+}
+
+function scrollToBlock(c: number, i: number, flash = false) {
   const sc = $("#scroller");
-  if (!e) {
-    sc.scrollTop = 0;
-    return;
+  if (!sectionOf(c)) {
+    if (!st.book) return;
+    renderContent();
   }
-  const top = e.getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop;
+  // hai lượt: lượt đầu có thể chưa cuộn tới được khối gần cuối chương (chưa nạp chương sau),
+  // fillChapters nạp thêm rồi lượt hai đo lại và cuộn đúng chỗ
   ignoreScroll = true;
-  sc.scrollTop = Math.max(0, top - 24);
+  let e: HTMLElement | null | undefined = null;
+  for (let pass = 0; pass < 2; pass++) {
+    fillChapters();
+    const sec = sectionOf(c);
+    // khối đầu chương thì cuộn tới phần tử đầu tiên của chương (tiêu đề chương nếu có)
+    e = i === 0 ? (sec?.firstElementChild as HTMLElement | null) : sec?.querySelector<HTMLElement>(`[data-i="${i}"]`);
+    if (e) {
+      const top = e.getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop;
+      sc.scrollTop = Math.max(0, top - 24);
+    } else sc.scrollTop = 0;
+  }
+  fillChapters();
   requestAnimationFrame(() => (ignoreScroll = false));
-  if (flash) e.animate([{ backgroundColor: "var(--flash)" }, { backgroundColor: "transparent" }], { duration: 1800 });
+  if (flash && e && i !== 0) e.animate([{ backgroundColor: "var(--flash)" }, { backgroundColor: "transparent" }], { duration: 1800 });
+}
+
+/** Nạp thêm chương trước/sau khi cuộn gần mép, bỏ bớt chương ở xa; giữ nguyên chỗ đang đọc. */
+function fillChapters() {
+  if (!st.book) return;
+  const sc = $("#scroller");
+  const c = $("#content");
+  const end = document.getElementById("book-end");
+  const n = chapters().length;
+  const vh = sc.clientHeight || 600;
+  for (let guard = 0; guard < 6 && loaded.to + 1 < n && sc.scrollHeight - sc.scrollTop - vh < vh * 1.5; guard++) {
+    loaded.to++;
+    c.insertBefore(chapterSection(loaded.to), end);
+  }
+  for (let guard = 0; guard < 6 && loaded.from > 0 && sc.scrollTop < vh; guard++) {
+    loaded.from--;
+    const before = sc.scrollHeight;
+    c.insertBefore(chapterSection(loaded.from), c.firstChild);
+    sc.scrollTop += sc.scrollHeight - before;
+  }
+  while (loaded.to - loaded.from + 1 > MAX_LOADED) {
+    const cur = st.pos.chapter;
+    if (cur - loaded.from > loaded.to - cur) {
+      const before = sc.scrollHeight;
+      sectionOf(loaded.from)?.remove();
+      sc.scrollTop -= before - sc.scrollHeight;
+      loaded.from++;
+    } else {
+      sectionOf(loaded.to)?.remove();
+      loaded.to--;
+    }
+  }
+  syncBookEnd();
 }
 
 function restorePosition() {
-  requestAnimationFrame(() => scrollToBlock(st.pos.block));
+  // chờ phông chữ tải xong: phông đổi sau khi đã cuộn sẽ làm chữ phía trên dài ra, lệch chỗ đang đọc
+  const pos = { ...st.pos };
+  const go = () => requestAnimationFrame(() => scrollToBlock(pos.chapter, pos.block));
+  document.fonts.ready.then(go, go);
 }
 
-/** Tìm khối đầu tiên đang hiện ở mép trên vùng đọc. */
-function topBlock(): number {
+/** Tìm khối đầu tiên đang hiện ở mép trên vùng đọc (chương + chỉ số khối). */
+function topPos(): Progress {
   const sc = $("#scroller");
   const items = document.querySelectorAll<HTMLElement>("#content [data-i]");
-  if (!items.length) return 0;
-  // cuộn tới đáy thì coi như đã ở khối cuối
-  if (sc.scrollTop > 0 && sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 4) {
-    return Number(items[items.length - 1].dataset.i);
+  if (!items.length) return { ...st.pos };
+  const at = (e: HTMLElement): Progress => ({
+    chapter: Number(e.closest<HTMLElement>("[data-ch]")?.dataset.ch ?? st.pos.chapter),
+    block: Number(e.dataset.i),
+  });
+  // cuộn tới đáy ở chương cuối thì coi như đã ở khối cuối sách
+  if (loaded.to === chapters().length - 1 && sc.scrollTop > 0 && sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 4) {
+    return at(items[items.length - 1]);
   }
-  const limit = sc.getBoundingClientRect().top + 8;
+  // scrollToBlock đặt khối cách mép trên 24px; ngưỡng phải lớn hơn thế, nếu không khối liền trước
+  // (đáy chỉ cách mép vài px) sẽ bị tính là khối đang đọc và vị trí lùi dần mỗi lần mở lại
+  const limit = sc.getBoundingClientRect().top + 30;
   let lo = 0;
   let hi = items.length - 1;
   while (lo < hi) {
@@ -630,7 +706,7 @@ function topBlock(): number {
     if (items[mid].getBoundingClientRect().bottom <= limit) lo = mid + 1;
     else hi = mid;
   }
-  return Number(items[lo].dataset.i);
+  return at(items[lo]);
 }
 
 let scrollRaf = 0;
@@ -639,9 +715,16 @@ function onScroll() {
   if (!st.book || scrollRaf || ignoreScroll) return;
   scrollRaf = requestAnimationFrame(() => {
     scrollRaf = 0;
-    const b = topBlock();
-    if (b !== st.pos.block) {
-      st.pos.block = b;
+    fillChapters();
+    const p = topPos();
+    if (p.chapter !== st.pos.chapter) {
+      st.pos = p;
+      updateTitle();
+      renderPanel();
+      renderStatus();
+      saveProgress();
+    } else if (p.block !== st.pos.block) {
+      st.pos.block = p.block;
       renderStatus();
       saveProgress();
     }
@@ -650,12 +733,12 @@ function onScroll() {
 
 /** Đổi cài đặt chữ nhưng giữ nguyên đoạn đang đọc. */
 function changeSetting<K extends keyof Settings>(k: K, v: Settings[K]) {
-  const keep = st.pos.block;
+  const keep = { ...st.pos };
   st.settings[k] = v;
   saveSettings();
   applySettings();
   renderAaPop();
-  if (st.book) requestAnimationFrame(() => scrollToBlock(keep));
+  if (st.book) requestAnimationFrame(() => scrollToBlock(keep.chapter, keep.block));
 }
 
 // =============================================================== bảng cài đặt chữ
@@ -789,11 +872,11 @@ async function toggleFullscreen() {
 }
 
 function toggleSidebar() {
-  const keep = st.pos.block;
+  const keep = { ...st.pos };
   st.settings.sidebar = !st.settings.sidebar;
   saveSettings();
   applySettings();
-  if (st.book) requestAnimationFrame(() => scrollToBlock(keep));
+  if (st.book) requestAnimationFrame(() => scrollToBlock(keep.chapter, keep.block));
 }
 
 function toggleToc() {

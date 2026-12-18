@@ -16,11 +16,12 @@ interface Line {
 const BULLET = /^\s*([•●▪■◦‣∙·\-–—*]|\d{1,3}[.)]|[a-zđ][.)])\s+/i;
 const PAGE_NUM = /^\s*(trang|page)?\s*\d{1,4}(\s*(\/|of|trên)\s*\d{1,4})?\s*$/i;
 
-function median(xs: number[]): number {
+function quantile(xs: number[], q: number): number {
   if (!xs.length) return 0;
   const s = [...xs].sort((a, b) => a - b);
-  return s[Math.floor(s.length / 2)];
+  return s[Math.min(s.length - 1, Math.floor(s.length * q))];
 }
+const median = (xs: number[]) => quantile(xs, 0.5);
 
 export async function parsePdf(
   data: ArrayBuffer,
@@ -97,9 +98,15 @@ export async function parsePdf(
     throw new Error("PDF không có lớp chữ (có thể là bản scan), chưa đọc được.");
   }
   const bodyH = median(all.flatMap((l) => Array(Math.min(20, Math.ceil(l.text.length / 20))).fill(l.h)));
-  const left = median(all.map((l) => Math.round(l.x)));
-  const right = median(all.map((l) => Math.round(l.right)));
+  // Không dùng trung vị: truyện nhiều lời thoại thì phần lớn dòng là dòng thụt đầu đoạn,
+  // trung vị sẽ rơi vào vị trí thụt chứ không phải lề trái thật.
+  const left = quantile(all.map((l) => Math.round(l.x)), 0.1);
+  const right = quantile(all.map((l) => Math.round(l.right)), 0.9);
   const width = Math.max(1, right - left);
+
+  // trang bắt đầu chương theo mục lục PDF: luôn ngắt đoạn ở đó
+  const marks = await outlineMarks(doc);
+  const markPages = new Set(marks.map((m) => m.page));
 
   // 3. Ghép dòng thành đoạn
   type PB = Block & { page: number; size: number };
@@ -120,11 +127,14 @@ export async function parsePdf(
       if (samePage && (gap > prev.h * 1.75 || gap < 0)) newPara = true;
       else if (!samePage) {
         // sang trang mới: nối tiếp nếu dòng trước chưa hết câu
-        newPara = /[.!?:…"”)]$/.test(prev.text) && prev.right < left + width * 0.85;
+        newPara = (/[.!?:…"”)]$/.test(prev.text) && prev.right < left + width * 0.85) || markPages.has(l.page);
       } else newPara = false;
       if (l.x > left + bodyH * 1.2 && l.x < left + width * 0.3 && !isHeading) newPara = true;
       if (prev.right < left + width * 0.75 && /[.!?:…"”)]$/.test(prev.text)) newPara = true;
       if (bullet) newPara = true;
+      // chữ đầu đoạn tách riêng một dòng (kiểu chữ hoa đầu chương: "Mèo" / "Gấu gần như…") → nối lại
+      const c0 = cur as PB;
+      if (samePage && c0.k === "p" && c0.s[0].t === prev.text && prev.text.length <= 12 && !/[.!?:…"”»),;-]$/.test(prev.text) && !isHeading && !bullet) newPara = false;
       const curHeading: boolean = (cur as PB).k === "h";
       if (curHeading !== isHeading) newPara = true;
       if (curHeading && isHeading && Math.abs((cur as PB).size - l.h) > 0.5) newPara = true;
@@ -148,16 +158,18 @@ export async function parsePdf(
   flush();
 
   // 4. Chia chương: theo mục lục PDF, nếu không có thì theo tiêu đề lớn, cuối cùng theo nhóm trang
-  const marks = await outlineMarks(doc);
   let chapters: Chapter[] = [];
   if (marks.length >= 2) {
+    // các trang trước chương đầu (bìa, bản quyền, lời đề tặng) thành phần "Mở đầu"
+    const front = blocks.filter((b) => b.page < marks[0].page);
+    if (front.length) chapters.push({ title: "Mở đầu", blocks: front.map(strip) });
     for (let i = 0; i < marks.length; i++) {
       const from = marks[i].page;
       const to = i + 1 < marks.length ? marks[i + 1].page : Infinity;
       const bs = blocks.filter((b) => b.page >= from && b.page < to);
-      if (i === 0) bs.unshift(...blocks.filter((b) => b.page < from));
-      if (bs.length) chapters.push({ title: marks[i].title, blocks: bs.map(strip) });
-      else if (chapters.length === 0) continue;
+      // mục lục chỉ ghi số ("1", "2"…) thì hiện là "Chương 1"
+      const title = /^\d{1,4}$/.test(marks[i].title) ? `Chương ${marks[i].title}` : marks[i].title;
+      if (bs.length) chapters.push({ title, blocks: bs.map(strip) });
     }
   }
   if (chapters.length < 2) {
