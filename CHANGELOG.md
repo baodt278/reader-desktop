@@ -2,6 +2,13 @@
 
 Mỗi dòng nói người dùng được gì, kèm mã yêu cầu. Bản mới nhất nằm trên cùng.
 
+## 0.2.1 (25/12/2026)
+
+- Biểu tượng mới: một tờ tài liệu, không còn giống cửa sổ dòng lệnh (R15).
+- File thiết lập hoặc danh sách sách bị hỏng thì được giữ lại bên cạnh với đuôi `.broken`, không bị ghi đè mất (C01).
+- An toàn hơn: giao diện chỉ chạy được mã đi kèm ứng dụng, và chỉ đọc được file sách (C04, C05).
+- Bên trong: dọn mã, thêm test và tài liệu.
+
 ## 0.2.0 (18/12/2026)
 
 - Có bản cho Windows và macOS, dùng phím ⌘ và nút cửa sổ gốc trên macOS (R14).

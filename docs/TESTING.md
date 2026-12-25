@@ -38,6 +38,7 @@ Trước mỗi bản phát hành, đi hết bảng này trên Ubuntu; trên Wind
 | T10 | Kéo cửa sổ, nhấp đúp thanh trên, thu nhỏ, phóng to, F11, Ctrl+B, đóng (trên macOS dùng ⌘) | Như mọi ứng dụng khác của hệ điều hành | R10, R14 |
 | T11 | Cài bản trước, đọc dở một cuốn, đổi vài thiết lập, bấm "Kiểm tra ngay" rồi "Cập nhật ngay" | Lên bản mới; danh sách, chỗ đang đọc và thiết lập còn nguyên | R12, C01 |
 | T12 | Trong trình duyệt mở `http://localhost:1430/?demo&update` và `?demo&update=fail` | Thẻ báo bản mới, trạng thái đang cài, và câu báo khi bấm Huỷ | R12 |
+| T13 | Cài xong, tìm ứng dụng trong menu và trên thanh tác vụ, ở nền sáng và nền tối | Thấy biểu tượng tờ tài liệu, rõ cả ở cỡ nhỏ | R15 |
 
 ## Chưa thử được
 
