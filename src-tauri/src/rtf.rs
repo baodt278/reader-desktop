@@ -76,17 +76,51 @@ fn decode_cp(cp: u16, bytes: &[u8]) -> String {
 }
 
 fn decode_label(label: &str, bytes: &[u8]) -> String {
-    let enc = encoding_rs::Encoding::for_label(label.as_bytes()).unwrap_or(encoding_rs::WINDOWS_1252);
+    let enc =
+        encoding_rs::Encoding::for_label(label.as_bytes()).unwrap_or(encoding_rs::WINDOWS_1252);
     crate::textbook::nfc(&enc.decode_without_bom_handling(bytes).0)
 }
 
 const SKIP_DESTS: &[&str] = &[
-    "colortbl", "stylesheet", "listtable", "listoverridetable", "rsidtbl", "pict", "object",
-    "header", "headerl", "headerr", "headerf", "footer", "footerl", "footerr", "footerf",
-    "footnote", "xmlnstbl", "themedata", "colorschememapping", "datastore", "latentstyles",
-    "filetbl", "revtbl", "nonshppict", "shp", "fldinst", "generator", "operator", "company",
-    "subject", "keywords", "comment", "doccomm", "category", "manager", "hlinkbase",
-    "pgdsctbl", "mmathPr", "info",
+    "colortbl",
+    "stylesheet",
+    "listtable",
+    "listoverridetable",
+    "rsidtbl",
+    "pict",
+    "object",
+    "header",
+    "headerl",
+    "headerr",
+    "headerf",
+    "footer",
+    "footerl",
+    "footerr",
+    "footerf",
+    "footnote",
+    "xmlnstbl",
+    "themedata",
+    "colorschememapping",
+    "datastore",
+    "latentstyles",
+    "filetbl",
+    "revtbl",
+    "nonshppict",
+    "shp",
+    "fldinst",
+    "generator",
+    "operator",
+    "company",
+    "subject",
+    "keywords",
+    "comment",
+    "doccomm",
+    "category",
+    "manager",
+    "hlinkbase",
+    "pgdsctbl",
+    "mmathPr",
+    "info",
 ];
 
 impl Parser {
@@ -178,7 +212,9 @@ impl Parser {
             }
             "f" => {
                 self.flush_bytes();
-                self.st.cp = n.and_then(|f| self.fonts.get(&f).copied()).unwrap_or(self.ansi_cp);
+                self.st.cp = n
+                    .and_then(|f| self.fonts.get(&f).copied())
+                    .unwrap_or(self.ansi_cp);
             }
             "emdash" => self.text("—"),
             "endash" => self.text("–"),
@@ -197,11 +233,18 @@ impl Parser {
 }
 
 pub fn parse(path: &str) -> Result<Book, String> {
-    let data = std::fs::read(path).map_err(|e| format!("{}: {e}", tr("Không mở được file", "Cannot open file")))?;
+    let data = std::fs::read(path)
+        .map_err(|e| format!("{}: {e}", tr("Không mở được file", "Cannot open file")))?;
     if !data.starts_with(b"{\\rtf") {
         return Err(tr("Không phải file RTF hợp lệ", "Not a valid RTF file"));
     }
-    let base = State { dest: Dest::Text, b: false, i: false, uc: 1, cp: 1252 };
+    let base = State {
+        dest: Dest::Text,
+        b: false,
+        i: false,
+        uc: 1,
+        cp: 1252,
+    };
     let mut p = Parser {
         stack: Vec::new(),
         st: base,
@@ -256,7 +299,9 @@ pub fn parse(path: &str) -> Result<Book, String> {
                     while i < n && data[i].is_ascii_alphabetic() {
                         i += 1;
                     }
-                    let word = std::str::from_utf8(&data[start..i]).unwrap_or("").to_string();
+                    let word = std::str::from_utf8(&data[start..i])
+                        .unwrap_or("")
+                        .to_string();
                     let mut num = None;
                     let nstart = i;
                     if i < n && (data[i] == b'-' || data[i].is_ascii_digit()) {
@@ -264,7 +309,9 @@ pub fn parse(path: &str) -> Result<Book, String> {
                         while i < n && data[i].is_ascii_digit() {
                             i += 1;
                         }
-                        num = std::str::from_utf8(&data[nstart..i]).ok().and_then(|s| s.parse::<i32>().ok());
+                        num = std::str::from_utf8(&data[nstart..i])
+                            .ok()
+                            .and_then(|s| s.parse::<i32>().ok());
                     }
                     if i < n && data[i] == b' ' {
                         i += 1;
@@ -294,7 +341,11 @@ pub fn parse(path: &str) -> Result<Book, String> {
                         continue;
                     }
                     if (word == "title" || word == "author") && in_info > 0 {
-                        p.st.dest = if word == "title" { Dest::Title } else { Dest::Author };
+                        p.st.dest = if word == "title" {
+                            Dest::Title
+                        } else {
+                            Dest::Author
+                        };
                         continue;
                     }
                     if p.st.dest == Dest::Skip {
@@ -314,7 +365,10 @@ pub fn parse(path: &str) -> Result<Book, String> {
                                 if let Ok(v) = u8::from_str_radix(hex, 16) {
                                     if p.skip_chars > 0 {
                                         p.skip_chars -= 1;
-                                    } else if matches!(p.st.dest, Dest::Text | Dest::Title | Dest::Author) {
+                                    } else if matches!(
+                                        p.st.dest,
+                                        Dest::Text | Dest::Title | Dest::Author
+                                    ) {
                                         p.bytes.push(v);
                                     }
                                 }
@@ -356,7 +410,8 @@ pub fn parse(path: &str) -> Result<Book, String> {
                     chunk = &chunk[1..];
                     p.skip_chars -= 1;
                 }
-                if !chunk.is_empty() && matches!(p.st.dest, Dest::Text | Dest::Title | Dest::Author) {
+                if !chunk.is_empty() && matches!(p.st.dest, Dest::Text | Dest::Title | Dest::Author)
+                {
                     p.bytes.extend_from_slice(chunk);
                 }
             }
@@ -365,11 +420,18 @@ pub fn parse(path: &str) -> Result<Book, String> {
     p.par();
 
     if p.blocks.is_empty() {
-        return Err(tr("Không tìm thấy nội dung chữ trong RTF", "No text found in this RTF"));
+        return Err(tr(
+            "Không tìm thấy nội dung chữ trong RTF",
+            "No text found in this RTF",
+        ));
     }
     let title = {
         let t = p.title.trim().to_string();
-        if t.is_empty() { textbook::file_stem(path) } else { t }
+        if t.is_empty() {
+            textbook::file_stem(path)
+        } else {
+            t
+        }
     };
     let blocks = std::mem::take(&mut p.blocks);
     Ok(Book {

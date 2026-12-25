@@ -1,8 +1,8 @@
 //! Đọc MOBI / PRC (Mobipocket, không DRM): giải nén PalmDOC hoặc HUFF/CDIC,
 //! dựng mục lục từ các liên kết `filepos`, rồi trích khối như EPUB.
 
-use crate::i18n::t as tr;
 use crate::epub;
+use crate::i18n::t as tr;
 use crate::model::Book;
 use crate::textbook;
 use scraper::{Html, Selector};
@@ -13,7 +13,8 @@ fn u16_at(d: &[u8], o: usize) -> Option<u16> {
 }
 
 fn u32_at(d: &[u8], o: usize) -> Option<u32> {
-    d.get(o..o + 4).map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]))
+    d.get(o..o + 4)
+        .map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]))
 }
 
 fn palmdoc(data: &[u8], out: &mut Vec<u8>) {
@@ -100,7 +101,11 @@ impl Huff {
             let codelen = v & 0x1f;
             let term = v & 0x80 != 0;
             let maxcode = v >> 8;
-            let maxcode = if codelen == 0 { 0 } else { (((maxcode as u64 + 1) << (32 - codelen)) - 1) as u32 };
+            let maxcode = if codelen == 0 {
+                0
+            } else {
+                (((maxcode as u64 + 1) << (32 - codelen)) - 1) as u32
+            };
             dict1.push((codelen, term, maxcode));
         }
         let mut mincode = [0u64; 33];
@@ -123,11 +128,18 @@ impl Huff {
             for j in 0..n {
                 let off = u16_at(c, hlen + j * 2).ok_or("CDIC")? as usize;
                 let blen = u16_at(c, hlen + off).ok_or("CDIC")? as usize;
-                let s = c.get(hlen + off + 2..hlen + off + 2 + (blen & 0x7fff)).ok_or("CDIC")?;
+                let s = c
+                    .get(hlen + off + 2..hlen + off + 2 + (blen & 0x7fff))
+                    .ok_or("CDIC")?;
                 dict.push((s.to_vec(), blen & 0x8000 != 0));
             }
         }
-        Ok(Huff { dict1, mincode, maxcode, dict })
+        Ok(Huff {
+            dict1,
+            mincode,
+            maxcode,
+            dict,
+        })
     }
 
     fn unpack(&mut self, data: &[u8], out: &mut Vec<u8>, depth: usize) {
@@ -168,7 +180,9 @@ impl Huff {
                 break;
             }
             let r = ((maxc.wrapping_sub(code)) >> (32 - codelen)) as usize;
-            let Some((slice, flag)) = self.dict.get(r).cloned() else { break };
+            let Some((slice, flag)) = self.dict.get(r).cloned() else {
+                break;
+            };
             if flag {
                 out.extend_from_slice(&slice);
             } else {
@@ -196,7 +210,10 @@ fn read_raw(data: &[u8]) -> Result<Raw, String> {
     let kind = data.get(60..68).ok_or_else(bad)?;
     let is_mobi = kind == b"BOOKMOBI";
     if !is_mobi && kind != b"TEXtREAd" {
-        return Err(tr("Không phải file MOBI/PRC (có thể là AZW3/KFX — chưa hỗ trợ)", "Not a MOBI/PRC file (AZW3/KFX are not supported yet)"));
+        return Err(tr(
+            "Không phải file MOBI/PRC (có thể là AZW3/KFX — chưa hỗ trợ)",
+            "Not a MOBI/PRC file (AZW3/KFX are not supported yet)",
+        ));
     }
     let count = u16_at(data, 76).ok_or_else(bad)? as usize;
     let mut offs = Vec::with_capacity(count + 1);
@@ -217,12 +234,17 @@ fn read_raw(data: &[u8]) -> Result<Raw, String> {
     let text_recs = u16_at(r0, 8).ok_or_else(bad)? as usize;
     let encryption = u16_at(r0, 12).unwrap_or(0);
     if encryption != 0 {
-        return Err(tr("Sách MOBI có DRM, không đọc được", "This MOBI book is DRM-protected and cannot be opened"));
+        return Err(tr(
+            "Sách MOBI có DRM, không đọc được",
+            "This MOBI book is DRM-protected and cannot be opened",
+        ));
     }
 
     let mut utf8 = false;
     let mut extra_flags = 0u16;
-    let mut title = String::from_utf8_lossy(&data[..32]).trim_end_matches('\0').replace('_', " ");
+    let mut title = String::from_utf8_lossy(&data[..32])
+        .trim_end_matches('\0')
+        .replace('_', " ");
     let mut author = String::new();
     let mut huff_first = 0usize;
     let mut huff_count = 0usize;
@@ -233,7 +255,10 @@ fn read_raw(data: &[u8]) -> Result<Raw, String> {
             if utf8 {
                 String::from_utf8_lossy(b).into_owned()
             } else {
-                encoding_rs::WINDOWS_1252.decode_without_bom_handling(b).0.into_owned()
+                encoding_rs::WINDOWS_1252
+                    .decode_without_bom_handling(b)
+                    .0
+                    .into_owned()
             }
         };
         if let (Some(o), Some(l)) = (u32_at(r0, 84), u32_at(r0, 88)) {
@@ -257,7 +282,9 @@ fn read_raw(data: &[u8]) -> Result<Raw, String> {
                 let mut p = e + 12;
                 let mut authors = Vec::new();
                 for _ in 0..n {
-                    let (Some(t), Some(l)) = (u32_at(r0, p), u32_at(r0, p + 4)) else { break };
+                    let (Some(t), Some(l)) = (u32_at(r0, p), u32_at(r0, p + 4)) else {
+                        break;
+                    };
                     let l = l as usize;
                     if l < 8 {
                         break;
@@ -271,7 +298,11 @@ fn read_raw(data: &[u8]) -> Result<Raw, String> {
                     }
                     p += l;
                 }
-                author = authors.into_iter().filter(|a| !a.is_empty()).collect::<Vec<_>>().join(", ");
+                author = authors
+                    .into_iter()
+                    .filter(|a| !a.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(", ");
             }
         }
     }
@@ -291,7 +322,12 @@ fn read_raw(data: &[u8]) -> Result<Raw, String> {
             1 => text.extend_from_slice(r),
             2 => palmdoc(r, &mut text),
             17480 => huff.as_mut().unwrap().unpack(r, &mut text, 0),
-            c => return Err(format!("{} ({c})", tr("Kiểu nén MOBI không hỗ trợ", "Unsupported MOBI compression"))),
+            c => {
+                return Err(format!(
+                    "{} ({c})",
+                    tr("Kiểu nén MOBI không hỗ trợ", "Unsupported MOBI compression")
+                ))
+            }
         }
     }
     if text_len > 0 && text.len() > text_len {
@@ -299,9 +335,16 @@ fn read_raw(data: &[u8]) -> Result<Raw, String> {
     }
     let html = is_mobi && {
         let head = &text[..text.len().min(4096)];
-        head.windows(5).any(|w| w.eq_ignore_ascii_case(b"<html")) || head.windows(5).any(|w| w.eq_ignore_ascii_case(b"<body"))
+        head.windows(5).any(|w| w.eq_ignore_ascii_case(b"<html"))
+            || head.windows(5).any(|w| w.eq_ignore_ascii_case(b"<body"))
     };
-    Ok(Raw { text, utf8, html, title: title.trim().to_string(), author })
+    Ok(Raw {
+        text,
+        utf8,
+        html,
+        title: title.trim().to_string(),
+        author,
+    })
 }
 
 /// Chèn `<a id="fpN">` vào đúng vị trí byte mà các liên kết `filepos=N` trỏ tới.
@@ -319,7 +362,10 @@ fn insert_anchors(text: &[u8]) -> Vec<u8> {
             while j < text.len() && text[j].is_ascii_digit() {
                 j += 1;
             }
-            if let Some(v) = std::str::from_utf8(&text[s..j]).ok().and_then(|x| x.parse::<usize>().ok()) {
+            if let Some(v) = std::str::from_utf8(&text[s..j])
+                .ok()
+                .and_then(|x| x.parse::<usize>().ok())
+            {
                 if v < text.len() {
                     targets.insert(v);
                 }
@@ -350,20 +396,31 @@ fn insert_anchors(text: &[u8]) -> Vec<u8> {
 
 fn looks_like_note(t: &str) -> bool {
     // "[1]", "[←12]", "*", "†"… : chỉ có số và ký hiệu
-    t.chars().filter(|c| c.is_alphanumeric()).all(|c| c.is_ascii_digit()) || t.chars().count() > 120
+    t.chars()
+        .filter(|c| c.is_alphanumeric())
+        .all(|c| c.is_ascii_digit())
+        || t.chars().count() > 120
 }
 
 pub fn parse(path: &str) -> Result<Book, String> {
-    let data = std::fs::read(path).map_err(|e| format!("{}: {e}", tr("Không mở được file", "Cannot open file")))?;
+    let data = std::fs::read(path)
+        .map_err(|e| format!("{}: {e}", tr("Không mở được file", "Cannot open file")))?;
     let raw = read_raw(&data)?;
-    let title = if raw.title.is_empty() { textbook::file_stem(path) } else { raw.title.clone() };
+    let title = if raw.title.is_empty() {
+        textbook::file_stem(path)
+    } else {
+        raw.title.clone()
+    };
 
     let chapters = if raw.html {
         let bytes = insert_anchors(&raw.text);
         let html = if raw.utf8 {
             String::from_utf8_lossy(&bytes).into_owned()
         } else {
-            encoding_rs::WINDOWS_1252.decode_without_bom_handling(&bytes).0.into_owned()
+            encoding_rs::WINDOWS_1252
+                .decode_without_bom_handling(&bytes)
+                .0
+                .into_owned()
         };
 
         // mục lục = các liên kết filepos có chữ, sắp theo vị trí đích
@@ -371,11 +428,19 @@ pub fn parse(path: &str) -> Result<Book, String> {
         let sel = Selector::parse("a[filepos]").unwrap();
         let mut toc: Vec<(usize, String)> = Vec::new();
         for a in doc.select(&sel) {
-            let Some(v) = a.value().attr("filepos").and_then(|v| v.trim_matches(['"', '\'']).parse::<usize>().ok())
+            let Some(v) = a
+                .value()
+                .attr("filepos")
+                .and_then(|v| v.trim_matches(['"', '\'']).parse::<usize>().ok())
             else {
                 continue;
             };
-            let t = a.text().collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ");
+            let t = a
+                .text()
+                .collect::<String>()
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ");
             if t.is_empty() || looks_like_note(&t) || toc.iter().any(|(x, _)| *x == v) {
                 continue;
             }
@@ -383,7 +448,9 @@ pub fn parse(path: &str) -> Result<Book, String> {
         }
         drop(doc);
         let anchors: HashMap<String, String> = if toc.len() >= 2 {
-            toc.into_iter().map(|(v, t)| (format!("fp{v}"), t)).collect()
+            toc.into_iter()
+                .map(|(v, t)| (format!("fp{v}"), t))
+                .collect()
         } else {
             HashMap::new()
         };
@@ -408,7 +475,10 @@ pub fn parse(path: &str) -> Result<Book, String> {
     };
 
     if chapters.is_empty() {
-        return Err(tr("Không tìm thấy nội dung chữ trong MOBI", "No text found in this MOBI"));
+        return Err(tr(
+            "Không tìm thấy nội dung chữ trong MOBI",
+            "No text found in this MOBI",
+        ));
     }
     Ok(Book {
         id: String::new(),
@@ -429,7 +499,10 @@ mod tests {
         // "abcabcabc": literal "abc" + back-ref dist 3 len 6
         let mut out = Vec::new();
         let v: u16 = (3 << 3) | (6 - 3);
-        palmdoc(&[b'a', b'b', b'c', 0x80 | (v >> 8) as u8, v as u8, 0xc1], &mut out);
+        palmdoc(
+            &[b'a', b'b', b'c', 0x80 | (v >> 8) as u8, v as u8, 0xc1],
+            &mut out,
+        );
         assert_eq!(out, b"abcabcabc A");
     }
 

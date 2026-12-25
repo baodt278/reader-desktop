@@ -5,7 +5,8 @@ use crate::model::{Block, Book};
 use crate::textbook::{self, heading_level, text_block};
 
 pub fn parse(path: &str) -> Result<Book, String> {
-    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", tr("Không mở được file", "Cannot open file")))?;
+    let bytes = std::fs::read(path)
+        .map_err(|e| format!("{}: {e}", tr("Không mở được file", "Cannot open file")))?;
     let text = textbook::decode_guess(&bytes);
     let title = textbook::file_stem(path);
     let blocks = paragraphs(&text);
@@ -37,7 +38,10 @@ fn wrap_width(lines: &[&str]) -> Option<usize> {
     if !(40..=120).contains(&p90) {
         return None;
     }
-    let near = lens.iter().filter(|&&n| n * 100 >= p90 * 75 && n <= p90 + 5).count();
+    let near = lens
+        .iter()
+        .filter(|&&n| n * 100 >= p90 * 75 && n <= p90 + 5)
+        .count();
     (near * 2 >= lens.len()).then_some(p90)
 }
 

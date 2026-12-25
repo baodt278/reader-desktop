@@ -18,7 +18,11 @@ pub fn push(spans: &mut Vec<Span>, t: &str, b: bool, i: bool) {
             return;
         }
     }
-    spans.push(Span { t: t.to_string(), b, i });
+    spans.push(Span {
+        t: t.to_string(),
+        b,
+        i,
+    });
 }
 
 /// Gộp khoảng trắng, đổi LINE thành '\n', cắt khoảng trắng hai đầu.
@@ -51,7 +55,11 @@ pub fn clean(spans: Vec<Span>) -> Vec<Span> {
             }
         }
         if !t.is_empty() {
-            out.push(Span { t, b: sp.b, i: sp.i });
+            out.push(Span {
+                t,
+                b: sp.b,
+                i: sp.i,
+            });
         }
     }
     while let Some(last) = out.last_mut() {
@@ -81,25 +89,62 @@ pub fn block(k: &str, l: Option<u8>, spans: Vec<Span>) -> Option<Block> {
             sp.b = false;
         }
     }
-    Some(Block { k: k.to_string(), l, s })
+    Some(Block {
+        k: k.to_string(),
+        l,
+        s,
+    })
 }
 
 pub fn text_block(k: &str, l: Option<u8>, text: &str) -> Option<Block> {
-    block(k, l, vec![Span { t: text.to_string(), b: false, i: false }])
+    block(
+        k,
+        l,
+        vec![Span {
+            t: text.to_string(),
+            b: false,
+            i: false,
+        }],
+    )
 }
 
 pub fn block_text(b: &Block) -> String {
-    b.s.iter().map(|s| s.t.as_str()).collect::<String>().trim().to_string()
+    b.s.iter()
+        .map(|s| s.t.as_str())
+        .collect::<String>()
+        .trim()
+        .to_string()
 }
 
 fn title_of(b: &Block) -> String {
-    block_text(b).split_whitespace().collect::<Vec<_>>().join(" ")
+    block_text(b)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 const SOLO: &[&str] = &[
-    "lời mở đầu", "lời nói đầu", "lời tựa", "lời giới thiệu", "mở đầu", "tiết tử", "vĩ thanh",
-    "lời kết", "phần kết", "đoạn kết", "phụ lục", "lời bạt", "lời cảm ơn", "lời tác giả",
-    "prologue", "epilogue", "preface", "foreword", "introduction", "afterword", "acknowledgments",
+    "lời mở đầu",
+    "lời nói đầu",
+    "lời tựa",
+    "lời giới thiệu",
+    "mở đầu",
+    "tiết tử",
+    "vĩ thanh",
+    "lời kết",
+    "phần kết",
+    "đoạn kết",
+    "phụ lục",
+    "lời bạt",
+    "lời cảm ơn",
+    "lời tác giả",
+    "prologue",
+    "epilogue",
+    "preface",
+    "foreword",
+    "introduction",
+    "afterword",
+    "acknowledgments",
 ];
 
 const KEYWORDS: &[(&str, u8)] = &[
@@ -145,7 +190,8 @@ pub fn heading_level(line: &str) -> Option<u8> {
     let token = if rest.is_empty() { words.next()? } else { rest };
     let token = token.trim_matches(|c: char| c.is_ascii_punctuation());
     let is_num = token.chars().next().is_some_and(|c| c.is_ascii_digit());
-    let is_roman = !token.is_empty() && token.len() <= 7 && token.chars().all(|c| "ivxlcdm".contains(c));
+    let is_roman =
+        !token.is_empty() && token.len() <= 7 && token.chars().all(|c| "ivxlcdm".contains(c));
     if is_num || is_roman || (rest.is_empty() && NUMBER_WORDS.contains(&token)) {
         Some(*level)
     } else {
@@ -154,7 +200,10 @@ pub fn heading_level(line: &str) -> Option<u8> {
 }
 
 fn chars_of(blocks: &[Block]) -> usize {
-    blocks.iter().map(|b| b.s.iter().map(|s| s.t.len()).sum::<usize>()).sum()
+    blocks
+        .iter()
+        .map(|b| b.s.iter().map(|s| s.t.len()).sum::<usize>())
+        .sum()
 }
 
 /// Chia danh sách khối thành chương theo tiêu đề; nếu không có tiêu đề thì cắt theo độ dài.
@@ -169,14 +218,21 @@ pub fn split_chapters(blocks: Vec<Block>, book_title: &str) -> Vec<Chapter> {
     // cấp nhỏ nhất có ≥ 2 tiêu đề mà mỗi chương trung bình không quá dài
     let level = (1..=6)
         .find(|&l| counts[l] >= 2 && total / counts[l] <= 60_000)
-        .or_else(|| (1..=6).filter(|&l| counts[l] >= 2).max_by_key(|&l| counts[l]));
+        .or_else(|| {
+            (1..=6)
+                .filter(|&l| counts[l] >= 2)
+                .max_by_key(|&l| counts[l])
+        });
 
     let Some(level) = level else {
         return chunk(blocks, book_title);
     };
 
     let mut chapters: Vec<Chapter> = Vec::new();
-    let mut cur = Chapter { title: String::new(), blocks: Vec::new() };
+    let mut cur = Chapter {
+        title: String::new(),
+        blocks: Vec::new(),
+    };
     for b in blocks {
         if b.k == "h" && (b.l.unwrap_or(2) as usize) <= level {
             let only_heads = cur.blocks.iter().all(|x| x.k == "h");
@@ -186,7 +242,10 @@ pub fn split_chapters(blocks: Vec<Block>, book_title: &str) -> Vec<Chapter> {
             } else {
                 chapters.push(std::mem::replace(
                     &mut cur,
-                    Chapter { title: title_of(&b), blocks: Vec::new() },
+                    Chapter {
+                        title: title_of(&b),
+                        blocks: Vec::new(),
+                    },
                 ));
             }
         }
@@ -208,7 +267,10 @@ fn chunk(blocks: Vec<Block>, book_title: &str) -> Vec<Chapter> {
         size += b.s.iter().map(|s| s.t.len()).sum::<usize>();
         cur.push(b);
         if size >= SIZE {
-            chapters.push(Chapter { title: String::new(), blocks: std::mem::take(&mut cur) });
+            chapters.push(Chapter {
+                title: String::new(),
+                blocks: std::mem::take(&mut cur),
+            });
             size = 0;
         }
     }
@@ -216,7 +278,10 @@ fn chunk(blocks: Vec<Block>, book_title: &str) -> Vec<Chapter> {
         // phần cuối quá ngắn thì nối vào phần trước
         match chapters.last_mut() {
             Some(prev) if size < SIZE / 4 => prev.blocks.extend(cur),
-            _ => chapters.push(Chapter { title: String::new(), blocks: cur }),
+            _ => chapters.push(Chapter {
+                title: String::new(),
+                blocks: cur,
+            }),
         }
     }
     if chapters.len() == 1 {
@@ -230,7 +295,11 @@ pub fn finish(mut chapters: Vec<Chapter>, book_title: &str) -> Vec<Chapter> {
     let single = chapters.len() == 1;
     for (i, c) in chapters.iter_mut().enumerate() {
         if c.title.trim().is_empty() {
-            c.title = if i == 0 && single { book_title.to_string() } else { format!("{} {}", tr("Phần", "Part"), i + 1) };
+            c.title = if i == 0 && single {
+                book_title.to_string()
+            } else {
+                format!("{} {}", tr("Phần", "Part"), i + 1)
+            };
         }
     }
     chapters
@@ -243,33 +312,53 @@ pub fn file_stem(path: &str) -> String {
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_default();
     let low = name.to_lowercase();
-    let cut = [".fb2.zip", ".epub", ".fb2", ".fbz", ".mobi", ".prc", ".azw", ".txt", ".rtf"]
-        .iter()
-        .find(|e| low.ends_with(*e))
-        .map(|e| name.len() - e.len())
-        .unwrap_or(name.len());
+    let cut = [
+        ".fb2.zip", ".epub", ".fb2", ".fbz", ".mobi", ".prc", ".azw", ".txt", ".rtf",
+    ]
+    .iter()
+    .find(|e| low.ends_with(*e))
+    .map(|e| name.len() - e.len())
+    .unwrap_or(name.len());
     let s = name[..cut].trim().to_string();
-    if s.is_empty() { tr("Không tên", "Untitled") } else { s }
+    if s.is_empty() {
+        tr("Không tên", "Untitled")
+    } else {
+        s
+    }
 }
 
 /// Giải mã byte thành chuỗi: BOM → UTF-8 hợp lệ → đoán bảng mã.
 pub fn decode_guess(bytes: &[u8]) -> String {
     if let Some((enc, bom)) = encoding_rs::Encoding::for_bom(bytes) {
-        return enc.decode_without_bom_handling(&bytes[bom..]).0.into_owned();
+        return enc
+            .decode_without_bom_handling(&bytes[bom..])
+            .0
+            .into_owned();
     }
     if let Ok(s) = std::str::from_utf8(bytes) {
         return s.to_string();
     }
     // UTF-16 không có BOM: nhiều byte 0 ở vị trí chẵn/lẻ
     let sample = &bytes[..bytes.len().min(4096)];
-    let zeros_odd = sample.iter().skip(1).step_by(2).filter(|&&b| b == 0).count();
+    let zeros_odd = sample
+        .iter()
+        .skip(1)
+        .step_by(2)
+        .filter(|&&b| b == 0)
+        .count();
     let zeros_even = sample.iter().step_by(2).filter(|&&b| b == 0).count();
     let half = sample.len() / 2;
     if half > 16 && zeros_odd > half * 3 / 10 && zeros_even < half / 20 {
-        return encoding_rs::UTF_16LE.decode_without_bom_handling(bytes).0.into_owned();
+        return encoding_rs::UTF_16LE
+            .decode_without_bom_handling(bytes)
+            .0
+            .into_owned();
     }
     if half > 16 && zeros_even > half * 3 / 10 && zeros_odd < half / 20 {
-        return encoding_rs::UTF_16BE.decode_without_bom_handling(bytes).0.into_owned();
+        return encoding_rs::UTF_16BE
+            .decode_without_bom_handling(bytes)
+            .0
+            .into_owned();
     }
     let mut det = chardetng::EncodingDetector::new(chardetng::Iso2022JpDetection::Deny);
     det.feed(bytes, true);

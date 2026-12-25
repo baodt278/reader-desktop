@@ -26,9 +26,11 @@ const MAX_ENTRIES: usize = 20_000;
 
 fn is_book(name: &str) -> bool {
     let n = name.to_lowercase();
-    [".epub", ".pdf", ".fb2", ".fb2.zip", ".fbz", ".mobi", ".prc", ".azw", ".txt", ".rtf"]
-        .iter()
-        .any(|e| n.ends_with(e))
+    [
+        ".epub", ".pdf", ".fb2", ".fb2.zip", ".fbz", ".mobi", ".prc", ".azw", ".txt", ".rtf",
+    ]
+    .iter()
+    .any(|e| n.ends_with(e))
 }
 
 fn natural_key(s: &str) -> String {

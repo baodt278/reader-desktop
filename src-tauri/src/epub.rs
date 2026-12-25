@@ -93,12 +93,18 @@ struct ManifestItem {
 type TocEntry = (String, Option<String>, String);
 
 pub fn parse(path: &str) -> Result<Book, String> {
-    let file = File::open(path).map_err(|e| format!("{}: {e}", tr("Không mở được file", "Cannot open file")))?;
-    let mut zip = zip::ZipArchive::new(file).map_err(|e| format!("{}: {e}", tr("EPUB hỏng", "Broken EPUB")))?;
+    let file = File::open(path)
+        .map_err(|e| format!("{}: {e}", tr("Không mở được file", "Cannot open file")))?;
+    let mut zip = zip::ZipArchive::new(file)
+        .map_err(|e| format!("{}: {e}", tr("EPUB hỏng", "Broken EPUB")))?;
 
     // 1. container.xml → OPF
-    let container = read_text(&mut zip, "META-INF/container.xml")
-        .ok_or_else(|| tr("Thiếu META-INF/container.xml", "Missing META-INF/container.xml"))?;
+    let container = read_text(&mut zip, "META-INF/container.xml").ok_or_else(|| {
+        tr(
+            "Thiếu META-INF/container.xml",
+            "Missing META-INF/container.xml",
+        )
+    })?;
     let cdoc = roxmltree::Document::parse_with_options(&container, xml_opts())
         .map_err(|e| format!("{}: {e}", tr("container.xml lỗi", "Invalid container.xml")))?;
     let opf_path = cdoc
@@ -110,7 +116,8 @@ pub fn parse(path: &str) -> Result<Book, String> {
     let opf_dir = dir_of(&opf_path);
 
     // 2. OPF
-    let opf = read_text(&mut zip, &opf_path).ok_or_else(|| tr("Không đọc được OPF", "Cannot read OPF"))?;
+    let opf = read_text(&mut zip, &opf_path)
+        .ok_or_else(|| tr("Không đọc được OPF", "Cannot read OPF"))?;
     let odoc = roxmltree::Document::parse_with_options(&opf, xml_opts())
         .map_err(|e| format!("{}: {e}", tr("OPF lỗi", "Invalid OPF")))?;
 
@@ -148,16 +155,20 @@ pub fn parse(path: &str) -> Result<Book, String> {
 
     // 3. Mục lục: ưu tiên nav (EPUB3), sau đó NCX (EPUB2)
     let mut toc: Vec<TocEntry> = Vec::new();
-    if let Some(nav) = manifest.values().find(|m| m.props.split_whitespace().any(|p| p == "nav")) {
+    if let Some(nav) = manifest
+        .values()
+        .find(|m| m.props.split_whitespace().any(|p| p == "nav"))
+    {
         if let Some(html) = read_text(&mut zip, &nav.href) {
             toc = parse_nav(&html, &dir_of(&nav.href));
         }
     }
     if toc.is_empty() {
-        let ncx = ncx_id
-            .as_ref()
-            .and_then(|id| manifest.get(id))
-            .or_else(|| manifest.values().find(|m| m.media == "application/x-dtbncx+xml"));
+        let ncx = ncx_id.as_ref().and_then(|id| manifest.get(id)).or_else(|| {
+            manifest
+                .values()
+                .find(|m| m.media == "application/x-dtbncx+xml")
+        });
         if let Some(ncx) = ncx {
             if let Some(xml) = read_text(&mut zip, &ncx.href) {
                 toc = parse_ncx(&xml, &dir_of(&ncx.href));
@@ -186,11 +197,18 @@ pub fn parse(path: &str) -> Result<Book, String> {
     // 4. Đọc từng file trong spine
     let mut chapters: Vec<Chapter> = Vec::new();
     for idref in &spine {
-        let Some(item) = manifest.get(idref) else { continue };
-        if !(item.media.contains("html") || item.href.ends_with("htm") || item.href.ends_with("html")) {
+        let Some(item) = manifest.get(idref) else {
+            continue;
+        };
+        if !(item.media.contains("html")
+            || item.href.ends_with("htm")
+            || item.href.ends_with("html"))
+        {
             continue;
         }
-        let Some(html) = read_text(&mut zip, &item.href) else { continue };
+        let Some(html) = read_text(&mut zip, &item.href) else {
+            continue;
+        };
         let empty = HashMap::new();
         let file_anchors = anchors.get(&item.href).unwrap_or(&empty);
         let segments = extract(&html, file_anchors, false);
@@ -204,7 +222,10 @@ pub fn parse(path: &str) -> Result<Book, String> {
     }
 
     if chapters.is_empty() {
-        return Err(tr("Không tìm thấy nội dung chữ trong EPUB", "No text found in this EPUB"));
+        return Err(tr(
+            "Không tìm thấy nội dung chữ trong EPUB",
+            "No text found in this EPUB",
+        ));
     }
 
     if title.is_empty() {
@@ -250,7 +271,10 @@ pub(crate) fn add_segments(
                 if let Some(prev) = chapters.last_mut() {
                     prev.blocks.extend(blocks);
                 } else {
-                    chapters.push(Chapter { title: String::new(), blocks });
+                    chapters.push(Chapter {
+                        title: String::new(),
+                        blocks,
+                    });
                 }
             }
         }
@@ -258,7 +282,11 @@ pub(crate) fn add_segments(
 }
 
 fn block_text(b: &Block) -> String {
-    b.s.iter().map(|s| s.t.as_str()).collect::<String>().trim().to_string()
+    b.s.iter()
+        .map(|s| s.t.as_str())
+        .collect::<String>()
+        .trim()
+        .to_string()
 }
 
 fn parse_nav(html: &str, base: &str) -> Vec<TocEntry> {
@@ -274,7 +302,9 @@ fn parse_nav(html: &str, base: &str) -> Vec<TocEntry> {
                 .any(|(k, v)| k.ends_with("type") && v.split_whitespace().any(|t| t == "toc"))
         })
         .or(navs.first());
-    let Some(nav) = toc_nav else { return Vec::new() };
+    let Some(nav) = toc_nav else {
+        return Vec::new();
+    };
     nav.select(&a_sel)
         .filter_map(|a| {
             let href = a.value().attr("href")?;
@@ -293,7 +323,10 @@ fn parse_ncx(xml: &str, base: &str) -> Vec<TocEntry> {
         return Vec::new();
     };
     let mut out = Vec::new();
-    for np in doc.descendants().filter(|n| n.tag_name().name() == "navPoint") {
+    for np in doc
+        .descendants()
+        .filter(|n| n.tag_name().name() == "navPoint")
+    {
         let label = np
             .children()
             .find(|c| c.tag_name().name() == "navLabel")
@@ -339,13 +372,38 @@ struct Walker<'a> {
 }
 
 const SKIP: &[&str] = &[
-    "script", "style", "head", "title", "svg", "math", "img", "image", "object", "iframe",
-    "audio", "video", "noscript", "button", "input", "select", "textarea",
+    "script", "style", "head", "title", "svg", "math", "img", "image", "object", "iframe", "audio",
+    "video", "noscript", "button", "input", "select", "textarea",
 ];
 const BLOCK: &[&str] = &[
-    "p", "div", "section", "article", "body", "header", "footer", "aside", "nav", "main",
-    "figure", "figcaption", "ul", "ol", "dl", "dd", "dt", "table", "tbody", "thead", "tr",
-    "td", "th", "hr", "center", "address", "details", "summary",
+    "p",
+    "div",
+    "section",
+    "article",
+    "body",
+    "header",
+    "footer",
+    "aside",
+    "nav",
+    "main",
+    "figure",
+    "figcaption",
+    "ul",
+    "ol",
+    "dl",
+    "dd",
+    "dt",
+    "table",
+    "tbody",
+    "thead",
+    "tr",
+    "td",
+    "th",
+    "hr",
+    "center",
+    "address",
+    "details",
+    "summary",
 ];
 
 impl<'a> Walker<'a> {
@@ -363,7 +421,11 @@ impl<'a> Walker<'a> {
                 return;
             }
         }
-        self.cur.push(Span { t: text.to_string(), b: st.b, i: st.i });
+        self.cur.push(Span {
+            t: text.to_string(),
+            b: st.b,
+            i: st.i,
+        });
     }
 
     fn flush(&mut self) {
@@ -404,7 +466,11 @@ impl<'a> Walker<'a> {
                 }
             }
             if !t.is_empty() {
-                out.push(Span { t, b: sp.b, i: sp.i });
+                out.push(Span {
+                    t,
+                    b: sp.b,
+                    i: sp.i,
+                });
             }
         }
         // bỏ khoảng trắng cuối khối
@@ -429,11 +495,11 @@ impl<'a> Walker<'a> {
                 s.b = false;
             }
         }
-        self.segments
-            .last_mut()
-            .unwrap()
-            .1
-            .push(Block { k: k.to_string(), l, s: out });
+        self.segments.last_mut().unwrap().1.push(Block {
+            k: k.to_string(),
+            l,
+            s: out,
+        });
     }
 
     fn walk(&mut self, node: NodeRef<Node>, st: Style) {
@@ -460,8 +526,14 @@ impl<'a> Walker<'a> {
                 if let Some(id) = e.attr("id") {
                     if let Some(t) = self.anchors.get(id) {
                         self.flush();
-                        let has_content = self.segments.last().map(|s| !s.1.is_empty()).unwrap_or(false);
-                        if has_content || self.segments.last().map(|s| s.0.is_some()).unwrap_or(false) {
+                        let has_content = self
+                            .segments
+                            .last()
+                            .map(|s| !s.1.is_empty())
+                            .unwrap_or(false);
+                        if has_content
+                            || self.segments.last().map(|s| s.0.is_some()).unwrap_or(false)
+                        {
                             self.segments.push((Some(t.clone()), Vec::new()));
                         } else if let Some(last) = self.segments.last_mut() {
                             last.0 = Some(t.clone());
@@ -579,7 +651,10 @@ mod tests {
     #[test]
     fn resolves_paths() {
         assert_eq!(resolve("OEBPS", "Text/ch1.xhtml"), "OEBPS/Text/ch1.xhtml");
-        assert_eq!(resolve("OEBPS/Text", "../Images/a%20b.png"), "OEBPS/Images/a b.png");
+        assert_eq!(
+            resolve("OEBPS/Text", "../Images/a%20b.png"),
+            "OEBPS/Images/a b.png"
+        );
         assert_eq!(resolve("", "ch1.xhtml"), "ch1.xhtml");
     }
 

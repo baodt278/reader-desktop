@@ -65,12 +65,20 @@ fn fetch_latest(current: &str) -> Result<Option<Asset>, String> {
         .get(LATEST)
         .set("Accept", "application/vnd.github+json")
         .call()
-        .map_err(|e| format!("{}: {e}", t("Không kiểm tra được bản mới", "Could not check for updates")))?
+        .map_err(|e| {
+            format!(
+                "{}: {e}",
+                t("Không kiểm tra được bản mới", "Could not check for updates")
+            )
+        })?
         .into_string()
         .map_err(|e| e.to_string())?;
     let v: serde_json::Value = serde_json::from_str(&body).map_err(|e| e.to_string())?;
     let tag = v["tag_name"].as_str().unwrap_or_default();
-    if tag.is_empty() || v["draft"].as_bool() == Some(true) || v["prerelease"].as_bool() == Some(true) {
+    if tag.is_empty()
+        || v["draft"].as_bool() == Some(true)
+        || v["prerelease"].as_bool() == Some(true)
+    {
         return Ok(None);
     }
     if !is_newer(tag, current) {
@@ -84,8 +92,15 @@ fn fetch_latest(current: &str) -> Result<Option<Asset>, String> {
     }) else {
         return Ok(None);
     };
-    let url = asset["browser_download_url"].as_str().unwrap_or_default().to_string();
-    let sha256 = asset["digest"].as_str().unwrap_or_default().trim_start_matches("sha256:").to_lowercase();
+    let url = asset["browser_download_url"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
+    let sha256 = asset["digest"]
+        .as_str()
+        .unwrap_or_default()
+        .trim_start_matches("sha256:")
+        .to_lowercase();
     if !url.starts_with(DOWNLOAD_PREFIX) || sha256.len() != 64 {
         return Ok(None);
     }
@@ -123,7 +138,9 @@ pub fn check(current: &str) -> Result<Option<UpdateInfo>, String> {
 }
 
 fn download(a: &Asset) -> Result<PathBuf, String> {
-    let dl_err = |e: &dyn std::fmt::Display| format!("{}: {e}", t("Tải bản cập nhật lỗi", "Download failed"));
+    let dl_err = |e: &dyn std::fmt::Display| {
+        format!("{}: {e}", t("Tải bản cập nhật lỗi", "Download failed"))
+    };
     let resp = agent(300).get(&a.url).call().map_err(|e| dl_err(&e))?;
     let mut buf = Vec::with_capacity(a.info.size as usize);
     resp.into_reader()
@@ -156,7 +173,8 @@ fn download(a: &Asset) -> Result<PathBuf, String> {
 
 /// Tải và cài bản mới nhất.
 pub fn apply(current: &str) -> Result<Applied, String> {
-    let a = fetch_latest(current)?.ok_or_else(|| t("Đang dùng bản mới nhất", "Already up to date"))?;
+    let a =
+        fetch_latest(current)?.ok_or_else(|| t("Đang dùng bản mới nhất", "Already up to date"))?;
     let path = download(&a)?;
     let version = a.info.version.clone();
     install(&path).map(|mode| Applied { version, mode })
@@ -168,7 +186,12 @@ fn install(path: &std::path::Path) -> Result<&'static str, String> {
         .args(["apt-get", "install", "-y"])
         .arg(path)
         .output()
-        .map_err(|e| format!("{}: {e}", t("Không chạy được pkexec", "Could not run pkexec")))?;
+        .map_err(|e| {
+            format!(
+                "{}: {e}",
+                t("Không chạy được pkexec", "Could not run pkexec")
+            )
+        })?;
     let _ = std::fs::remove_dir_all(path.parent().unwrap_or(path));
     match out.status.code() {
         Some(0) => Ok("installed"),
@@ -176,8 +199,15 @@ fn install(path: &std::path::Path) -> Result<&'static str, String> {
         Some(126) | Some(127) => Err(t("Đã huỷ cập nhật", "Update cancelled")),
         _ => {
             let err = String::from_utf8_lossy(&out.stderr);
-            let last = err.lines().filter(|l| !l.trim().is_empty()).last().unwrap_or("?");
-            Err(format!("{}: {last}", t("Cài bản cập nhật lỗi", "Install failed")))
+            let last = err
+                .lines()
+                .filter(|l| !l.trim().is_empty())
+                .last()
+                .unwrap_or("?");
+            Err(format!(
+                "{}: {last}",
+                t("Cài bản cập nhật lỗi", "Install failed")
+            ))
         }
     }
 }
@@ -185,9 +215,12 @@ fn install(path: &std::path::Path) -> Result<&'static str, String> {
 /// Windows: mở bộ cài NSIS; app thoát ngay sau đó (frontend gọi exit_app) để bộ cài thay file.
 #[cfg(target_os = "windows")]
 fn install(path: &std::path::Path) -> Result<&'static str, String> {
-    std::process::Command::new(path)
-        .spawn()
-        .map_err(|e| format!("{}: {e}", t("Không mở được bộ cài", "Could not start the installer")))?;
+    std::process::Command::new(path).spawn().map_err(|e| {
+        format!(
+            "{}: {e}",
+            t("Không mở được bộ cài", "Could not start the installer")
+        )
+    })?;
     Ok("launched")
 }
 
@@ -197,7 +230,12 @@ fn install(path: &std::path::Path) -> Result<&'static str, String> {
     std::process::Command::new("open")
         .arg(path)
         .spawn()
-        .map_err(|e| format!("{}: {e}", t("Không mở được file .dmg", "Could not open the .dmg")))?;
+        .map_err(|e| {
+            format!(
+                "{}: {e}",
+                t("Không mở được file .dmg", "Could not open the .dmg")
+            )
+        })?;
     Ok("opened")
 }
 

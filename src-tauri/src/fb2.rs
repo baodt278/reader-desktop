@@ -7,25 +7,38 @@ use roxmltree::Node;
 use std::io::Read;
 
 fn read_bytes(path: &str) -> Result<Vec<u8>, String> {
-    let data = std::fs::read(path).map_err(|e| format!("{}: {e}", tr("Không mở được file", "Cannot open file")))?;
+    let data = std::fs::read(path)
+        .map_err(|e| format!("{}: {e}", tr("Không mở được file", "Cannot open file")))?;
     if !data.starts_with(b"PK") {
         return Ok(data);
     }
     // .fb2.zip / .fbz: lấy file .fb2 đầu tiên trong gói
-    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(data)).map_err(|e| format!("{}: {e}", tr("File nén hỏng", "Broken archive")))?;
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(data))
+        .map_err(|e| format!("{}: {e}", tr("File nén hỏng", "Broken archive")))?;
     let name = (0..zip.len())
         .filter_map(|i| zip.by_index(i).ok().map(|f| f.name().to_string()))
         .find(|n| n.to_lowercase().ends_with(".fb2"))
-        .ok_or_else(|| tr("Không thấy file .fb2 trong gói nén", "No .fb2 file in the archive"))?;
+        .ok_or_else(|| {
+            tr(
+                "Không thấy file .fb2 trong gói nén",
+                "No .fb2 file in the archive",
+            )
+        })?;
     let mut buf = Vec::new();
-    zip.by_name(&name).map_err(|e| e.to_string())?.read_to_end(&mut buf).map_err(|e| e.to_string())?;
+    zip.by_name(&name)
+        .map_err(|e| e.to_string())?
+        .read_to_end(&mut buf)
+        .map_err(|e| e.to_string())?;
     Ok(buf)
 }
 
 /// Giải mã theo khai báo `encoding="..."` trong phần đầu XML.
 fn decode(bytes: &[u8]) -> String {
     if let Some((enc, bom)) = encoding_rs::Encoding::for_bom(bytes) {
-        return enc.decode_without_bom_handling(&bytes[bom..]).0.into_owned();
+        return enc
+            .decode_without_bom_handling(&bytes[bom..])
+            .0
+            .into_owned();
     }
     let head = String::from_utf8_lossy(&bytes[..bytes.len().min(200)]).to_lowercase();
     if let Some(pos) = head.find("encoding=") {
@@ -50,7 +63,11 @@ fn child<'a, 'i>(n: &Node<'a, 'i>, name: &str) -> Option<Node<'a, 'i>> {
 }
 
 fn plain(n: &Node) -> String {
-    let t: String = n.descendants().filter(|d| d.is_text()).filter_map(|d| d.text()).collect();
+    let t: String = n
+        .descendants()
+        .filter(|d| d.is_text())
+        .filter_map(|d| d.text())
+        .collect();
     t.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
@@ -79,14 +96,23 @@ fn para(k: &str, l: Option<u8>, n: Node) -> Option<Block> {
 
 /// Các dòng p trong <title> → một khối tiêu đề nhiều dòng + chuỗi tiêu đề một dòng.
 fn title_block(n: Node, level: u8) -> Option<(Block, String)> {
-    let lines: Vec<String> = n.children().filter(|c| is(c, "p")).map(|p| plain(&p)).filter(|t| !t.is_empty()).collect();
+    let lines: Vec<String> = n
+        .children()
+        .filter(|c| is(c, "p"))
+        .map(|p| plain(&p))
+        .filter(|t| !t.is_empty())
+        .collect();
     if lines.is_empty() {
         return None;
     }
     let block = textbook::text_block("h", Some(level), &lines.join(&LINE.to_string()))?;
     let mut title = lines[0].clone();
     for l in &lines[1..] {
-        let sep = if title.ends_with(['.', ':', '!', '?', '—', '-']) { " " } else { ": " };
+        let sep = if title.ends_with(['.', ':', '!', '?', '—', '-']) {
+            " "
+        } else {
+            ": "
+        };
         title.push_str(sep);
         title.push_str(l);
     }
@@ -102,7 +128,10 @@ struct Ctx {
 impl Ctx {
     fn cur(&mut self) -> &mut Chapter {
         if self.chapters.is_empty() {
-            self.chapters.push(Chapter { title: String::new(), blocks: Vec::new() });
+            self.chapters.push(Chapter {
+                title: String::new(),
+                blocks: Vec::new(),
+            });
         }
         self.chapters.last_mut().unwrap()
     }
@@ -118,14 +147,20 @@ impl Ctx {
             self.add(Some(block));
             return;
         }
-        let only_heads = self.chapters.last().map_or(false, |c| c.blocks.iter().all(|b| b.k == "h"));
+        let only_heads = self
+            .chapters
+            .last()
+            .map_or(false, |c| c.blocks.iter().all(|b| b.k == "h"));
         if only_heads {
             // "Phần 1" không có nội dung riêng → gộp với chương con đầu tiên
             let c = self.cur();
             c.title = title;
             c.blocks.push(block);
         } else {
-            self.chapters.push(Chapter { title, blocks: vec![block] });
+            self.chapters.push(Chapter {
+                title,
+                blocks: vec![block],
+            });
         }
     }
 
@@ -143,7 +178,11 @@ impl Ctx {
                 "poem" => self.poem(c, depth),
                 "table" => {
                     for tr in c.children().filter(|x| is(x, "tr")) {
-                        let cells: Vec<String> = tr.children().filter(|x| x.is_element()).map(|x| plain(&x)).collect();
+                        let cells: Vec<String> = tr
+                            .children()
+                            .filter(|x| x.is_element())
+                            .map(|x| plain(&x))
+                            .collect();
                         self.add(textbook::text_block(pk, None, &cells.join(" | ")));
                     }
                 }
@@ -191,8 +230,12 @@ impl Ctx {
 pub fn parse(path: &str) -> Result<Book, String> {
     let bytes = read_bytes(path)?;
     let xml = decode(&bytes);
-    let opts = roxmltree::ParsingOptions { allow_dtd: true, ..Default::default() };
-    let doc = roxmltree::Document::parse_with_options(&xml, opts).map_err(|e| format!("{}: {e}", tr("FB2 lỗi", "Invalid FB2")))?;
+    let opts = roxmltree::ParsingOptions {
+        allow_dtd: true,
+        ..Default::default()
+    };
+    let doc = roxmltree::Document::parse_with_options(&xml, opts)
+        .map_err(|e| format!("{}: {e}", tr("FB2 lỗi", "Invalid FB2")))?;
     let root = doc.root_element();
 
     let mut title = String::new();
@@ -207,7 +250,11 @@ pub fn parse(path: &str) -> Result<Book, String> {
                 .filter_map(|k| child(&a, k).map(|x| plain(&x)))
                 .filter(|s| !s.is_empty())
                 .collect();
-            let name = if parts.is_empty() { child(&a, "nickname").map(|x| plain(&x)).unwrap_or_default() } else { parts.join(" ") };
+            let name = if parts.is_empty() {
+                child(&a, "nickname").map(|x| plain(&x)).unwrap_or_default()
+            } else {
+                parts.join(" ")
+            };
             if !name.is_empty() {
                 authors.push(name);
             }
@@ -217,21 +264,41 @@ pub fn parse(path: &str) -> Result<Book, String> {
         title = textbook::file_stem(path);
     }
 
-    let mut ctx = Ctx { chapters: Vec::new(), flat: false };
+    let mut ctx = Ctx {
+        chapters: Vec::new(),
+        flat: false,
+    };
     let mut main_end = None;
     for (bi, body) in root.children().filter(|c| is(c, "body")).enumerate() {
-        let notes = bi > 0 || body.attribute("name").is_some_and(|n| n == "notes" || n == "comments");
+        let notes = bi > 0
+            || body
+                .attribute("name")
+                .is_some_and(|n| n == "notes" || n == "comments");
         if notes {
             main_end.get_or_insert(ctx.chapters.len());
-            let t = child(&body, "title").map(|t| plain(&t)).filter(|t| !t.is_empty()).unwrap_or_else(|| tr("Chú thích", "Notes"));
+            let t = child(&body, "title")
+                .map(|t| plain(&t))
+                .filter(|t| !t.is_empty())
+                .unwrap_or_else(|| tr("Chú thích", "Notes"));
             ctx.flat = false;
-            ctx.chapters.push(Chapter { title: t.clone(), blocks: textbook::text_block("h", Some(1), &t).into_iter().collect() });
+            ctx.chapters.push(Chapter {
+                title: t.clone(),
+                blocks: textbook::text_block("h", Some(1), &t).into_iter().collect(),
+            });
             ctx.flat = true;
             for s in body.children().filter(|c| is(c, "section")) {
                 // tiêu đề chú thích chỉ là số → in đậm thay vì làm tiêu đề lớn
                 if let Some(t) = child(&s, "title") {
                     let txt = plain(&t);
-                    ctx.add(textbook::block("p", None, vec![Span { t: txt, b: true, i: false }]));
+                    ctx.add(textbook::block(
+                        "p",
+                        None,
+                        vec![Span {
+                            t: txt,
+                            b: true,
+                            i: false,
+                        }],
+                    ));
                 }
                 ctx.content(s, 1, false);
             }
@@ -255,7 +322,10 @@ pub fn parse(path: &str) -> Result<Book, String> {
     }
     let chapters = textbook::finish(chapters, &title);
     if chapters.is_empty() {
-        return Err(tr("Không tìm thấy nội dung chữ trong FB2", "No text found in this FB2"));
+        return Err(tr(
+            "Không tìm thấy nội dung chữ trong FB2",
+            "No text found in this FB2",
+        ));
     }
     Ok(Book {
         id: String::new(),

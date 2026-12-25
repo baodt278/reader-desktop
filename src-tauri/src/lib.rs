@@ -1,6 +1,7 @@
 use crate::i18n::t as tr;
 pub mod epub;
 mod fb2;
+mod i18n;
 mod mobi;
 pub mod model;
 mod rtf;
@@ -8,7 +9,6 @@ mod scan;
 mod textbook;
 mod txt;
 mod update;
-mod i18n;
 
 use model::{Book, LibEntry};
 use std::fs;
@@ -36,7 +36,10 @@ impl Store {
             .unwrap_or_default()
     }
     fn write_library(&self, lib: &[LibEntry]) -> Result<(), String> {
-        write_atomic(&self.library_path(), &serde_json::to_vec_pretty(lib).map_err(err)?)
+        write_atomic(
+            &self.library_path(),
+            &serde_json::to_vec_pretty(lib).map_err(err)?,
+        )
     }
 }
 
@@ -45,7 +48,10 @@ fn err<E: std::fmt::Display>(e: E) -> String {
 }
 
 fn now() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
 }
 
 fn write_atomic(path: &PathBuf, data: &[u8]) -> Result<(), String> {
@@ -70,7 +76,10 @@ fn book_id(path: &str) -> String {
 fn store_book(store: &Store, mut book: Book) -> Result<Book, String> {
     book.id = book_id(&book.path);
     let _g = store.lock.lock().unwrap();
-    write_atomic(&store.book_path(&book.id), &serde_json::to_vec(&book).map_err(err)?)?;
+    write_atomic(
+        &store.book_path(&book.id),
+        &serde_json::to_vec(&book).map_err(err)?,
+    )?;
     let mut lib = store.read_library();
     let t = now();
     match lib.iter_mut().find(|e| e.id == book.id) {
@@ -114,7 +123,8 @@ pub fn parse_book(path: &str) -> Result<Book, String> {
 async fn import_book(path: String, store: State<'_, Store>) -> Result<Book, String> {
     let p = path.clone();
     let book = tauri::async_runtime::spawn_blocking(move || {
-        std::panic::catch_unwind(|| parse_book(&p)).unwrap_or_else(|_| Err(tr("File lỗi khi phân tích", "Failed to parse the file")))
+        std::panic::catch_unwind(|| parse_book(&p))
+            .unwrap_or_else(|_| Err(tr("File lỗi khi phân tích", "Failed to parse the file")))
     })
     .await
     .map_err(err)??;
@@ -134,7 +144,9 @@ fn find_book(path: String, store: State<'_, Store>) -> Option<String> {
 
 #[tauri::command]
 fn read_file(path: String) -> Result<Response, String> {
-    fs::read(&path).map(Response::new).map_err(|e| format!("{} {path}: {e}", tr("Không đọc được", "Cannot read")))
+    fs::read(&path)
+        .map(Response::new)
+        .map_err(|e| format!("{} {path}: {e}", tr("Không đọc được", "Cannot read")))
 }
 
 #[tauri::command]
@@ -146,7 +158,12 @@ fn library(store: State<'_, Store>) -> Vec<LibEntry> {
 
 #[tauri::command]
 fn load_book(id: String, store: State<'_, Store>) -> Result<Book, String> {
-    let data = fs::read(store.book_path(&id)).map_err(|_| tr("Sách không còn trong thư viện", "Book is no longer in the library"))?;
+    let data = fs::read(store.book_path(&id)).map_err(|_| {
+        tr(
+            "Sách không còn trong thư viện",
+            "Book is no longer in the library",
+        )
+    })?;
     let book: Book = serde_json::from_slice(&data).map_err(err)?;
     let _g = store.lock.lock().unwrap();
     let mut lib = store.read_library();
@@ -198,7 +215,10 @@ fn get_settings(store: State<'_, Store>) -> serde_json::Value {
 
 #[tauri::command]
 fn save_settings(settings: serde_json::Value, store: State<'_, Store>) -> Result<(), String> {
-    write_atomic(&store.dir.join("settings.json"), &serde_json::to_vec_pretty(&settings).map_err(err)?)
+    write_atomic(
+        &store.dir.join("settings.json"),
+        &serde_json::to_vec_pretty(&settings).map_err(err)?,
+    )
 }
 
 /// Danh sách phông đã cài trên máy.
@@ -218,7 +238,9 @@ async fn list_fonts() -> Vec<String> {
 /// Linux: hỏi fontconfig (tên họ phông đúng như WebKitGTK dùng).
 #[cfg(target_os = "linux")]
 fn system_font_families() -> Vec<String> {
-    let out = std::process::Command::new("fc-list").args([":", "family"]).output();
+    let out = std::process::Command::new("fc-list")
+        .args([":", "family"])
+        .output();
     out.map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
         .unwrap_or_default()
         .lines()
@@ -232,7 +254,9 @@ fn system_font_families() -> Vec<String> {
 fn system_font_families() -> Vec<String> {
     let mut db = fontdb::Database::new();
     db.load_system_fonts();
-    db.faces().filter_map(|f| f.families.first().map(|(n, _)| n.trim().to_string())).collect()
+    db.faces()
+        .filter_map(|f| f.families.first().map(|(n, _)| n.trim().to_string()))
+        .collect()
 }
 
 /// WebKitGTK lấy hinting theo GNOME (thường là "medium"), làm nét chữ cứng.
@@ -264,9 +288,14 @@ fn default_dir(app: AppHandle) -> String {
 async fn scan_dir(path: String) -> Result<scan::DirNode, String> {
     let p = PathBuf::from(&path);
     if !p.is_dir() {
-        return Err(format!("{} {path}", tr("Không mở được thư mục", "Cannot open folder")));
+        return Err(format!(
+            "{} {path}",
+            tr("Không mở được thư mục", "Cannot open folder")
+        ));
     }
-    tauri::async_runtime::spawn_blocking(move || scan::scan(&p)).await.map_err(err)
+    tauri::async_runtime::spawn_blocking(move || scan::scan(&p))
+        .await
+        .map_err(err)
 }
 
 fn app_version(app: &AppHandle) -> String {
@@ -277,14 +306,18 @@ fn app_version(app: &AppHandle) -> String {
 #[tauri::command]
 async fn check_update(app: AppHandle) -> Result<Option<update::UpdateInfo>, String> {
     let v = app_version(&app);
-    tauri::async_runtime::spawn_blocking(move || update::check(&v)).await.map_err(err)?
+    tauri::async_runtime::spawn_blocking(move || update::check(&v))
+        .await
+        .map_err(err)?
 }
 
 /// Tải bản mới, đối chiếu SHA-256 rồi cài (cách cài tuỳ hệ điều hành, xem update.rs).
 #[tauri::command]
 async fn apply_update(app: AppHandle) -> Result<update::Applied, String> {
     let v = app_version(&app);
-    tauri::async_runtime::spawn_blocking(move || update::apply(&v)).await.map_err(err)?
+    tauri::async_runtime::spawn_blocking(move || update::apply(&v))
+        .await
+        .map_err(err)?
 }
 
 #[tauri::command]
@@ -316,7 +349,10 @@ pub fn run() {
             soften_fonts();
             let dir = app.path().app_data_dir()?;
             fs::create_dir_all(dir.join("books"))?;
-            app.manage(Store { dir, lock: Mutex::new(()) });
+            app.manage(Store {
+                dir,
+                lock: Mutex::new(()),
+            });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
