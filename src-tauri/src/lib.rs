@@ -143,11 +143,17 @@ fn find_book(path: String, store: State<'_, Store>) -> Option<String> {
     store.book_path(&id).exists().then_some(id)
 }
 
+/// The page only ever needs the bytes of a book, so nothing else on this computer can be read this way.
+fn read_book_file(path: &str) -> Result<Vec<u8>, String> {
+    if !scan::is_book(path) {
+        return Err(tr("Unsupported format", "Định dạng chưa hỗ trợ").into());
+    }
+    fs::read(path).map_err(|e| trf!("Cannot read {path}: {e}", "Không đọc được {path}: {e}"))
+}
+
 #[tauri::command]
 fn read_file(path: String) -> Result<Response, String> {
-    fs::read(&path)
-        .map(Response::new)
-        .map_err(|e| trf!("Cannot read {path}: {e}", "Không đọc được {path}: {e}"))
+    read_book_file(&path).map(Response::new)
 }
 
 #[tauri::command]
@@ -384,6 +390,25 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_only_books() {
+        let dir = std::env::temp_dir().join(format!("reader-read-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let file = |name: &str| {
+            let path = dir.join(name);
+            fs::write(&path, name).unwrap();
+            path.to_string_lossy().into_owned()
+        };
+        assert_eq!(read_book_file(&file("a.PDF")).unwrap(), b"a.PDF");
+        assert_eq!(read_book_file(&file("a.fb2.zip")).unwrap(), b"a.fb2.zip");
+        for name in ["id_ed25519", "a.zip", "a.pdf.key", "pdf", "settings.json"] {
+            let path = file(name);
+            assert_eq!(read_book_file(&path).unwrap_err(), "Unsupported format");
+        }
+        assert!(read_book_file(&file("b.pdf").replace("b.pdf", "gone.pdf")).is_err());
+        fs::remove_dir_all(dir).unwrap();
+    }
 
     /// The ids are file names on people's computers: another id would lose their reading position.
     #[test]
