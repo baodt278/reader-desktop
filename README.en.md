@@ -51,15 +51,20 @@ Your data (progress, settings, parsed books) lives in the app data folder (`~/.l
 
 ## Development
 
+You need Node 22.18 or newer and Rust; on Ubuntu also `libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev`.
+
 ```bash
 npm install
 npm run tauri dev      # run the app with hot reload
 npm run tauri build    # build an installer for the current OS
+./check.sh             # every check and test, the same command GitHub runs
 ```
 
 `npm run dev` (port 1430) runs in a normal browser with a mock backend (`src/devmock.ts`). Add `?demo` (plus `&theme=dark`, `&notoc`, `&lang=en`) for the fixed sample data in `docs/demo/` used for screenshots.
 
-Releasing: bump the version in `package.json`, `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml` (they must match), commit, then push a tag such as `v0.2.1`. The workflow in `.github/workflows/release.yml` checks the version, runs tests, builds `.deb`, `-setup.exe` and a universal `.dmg`, and attaches them to the release.
+Releasing: `python3 tools/set_version.py 0.3.0`, write the [changelog](CHANGELOG.md), then push the tag `v0.3.0`. The workflow in `.github/workflows/build.yml` runs the checks, builds `.deb`, `-setup.exe` and a universal `.dmg`, and creates the release only when all three are there.
+
+The documents are in Vietnamese: [requirements](docs/REQUIREMENTS.md), [architecture](docs/ARCHITECTURE.md), [testing](docs/TESTING.md), [design](docs/DESIGN.md), [code style](docs/CODE_STYLE.md), [releasing](docs/RELEASING.md), [lessons](docs/LESSONS.md).
 
 ## Limitations
 

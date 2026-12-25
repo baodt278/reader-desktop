@@ -53,44 +53,33 @@ Dữ liệu (tiến độ, cài đặt, bản phân tích sách) nằm ở `~/.l
 
 ## Phát triển
 
+Cần Node 22.18 trở lên và Rust; trên Ubuntu cần thêm `libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev`.
+
 ```bash
 npm install
 npm run tauri dev      # chạy app với hot reload
 npm run tauri build    # build bản .deb
+./check.sh             # mọi kiểm tra và test, GitHub chạy đúng lệnh này
 ```
 
-`npm run dev` (cổng 1430) mở được trong trình duyệt thường với backend giả (`src/devmock.ts`); file mẫu đặt trong `dev-samples/`. Thêm `?demo` (và `&theme=dark`, `&notoc`) vào địa chỉ để mở dữ liệu mẫu cố định trong `docs/demo/`, dùng để chụp ảnh màn hình:
+`npm run dev` (cổng 1430) mở được trong trình duyệt thường với backend giả (`src/devmock.ts`); file mẫu đặt trong `dev-samples/`. Thêm `?demo` (và `&theme=dark`, `&notoc`, `&lang=en`) vào địa chỉ để mở dữ liệu mẫu cố định trong `docs/demo/`, dùng để chụp ảnh màn hình:
 
 ```bash
 google-chrome --headless=new --window-size=1440,900 --virtual-time-budget=8000 \
   --screenshot=docs/screenshot-light.png "http://localhost:1430/?demo&theme=light"
 ```
 
+Thử bộ đọc với một file: `cd src-tauri && cargo run --example dump -- sach.epub` (dùng được cho mọi định dạng trừ PDF).
+
 ### Phát hành
 
-Tăng số phiên bản ở `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` (phải giống nhau, nếu không apt sẽ bỏ qua bản mới), commit, rồi đẩy tag:
+`python3 tools/set_version.py 0.3.0`, viết [nhật ký thay đổi](CHANGELOG.md), rồi đẩy tag `v0.3.0`. GitHub Actions (`.github/workflows/build.yml`) kiểm tra, build `.deb`, `-setup.exe` và `.dmg` universal, đủ cả ba mới tạo Release. Các bước đầy đủ ở [Phát hành](docs/RELEASING.md).
 
-```bash
-git tag v0.2.1 && git push origin v0.2.1
-```
+### Tài liệu
 
-GitHub Actions (`.github/workflows/release.yml`) sẽ kiểm tra số phiên bản khớp tag, chạy test, build `.deb` (Ubuntu 22.04), `-setup.exe` (Windows) và `.dmg` universal (macOS), rồi đính kèm vào Release cùng tên (tự tạo nếu chưa có). Chạy tay workflow (Actions → Release → Run workflow) để build thử mà không phát hành.
-
-Kiểm tra bộ đọc: `cd src-tauri && cargo test && cargo run --example dump -- sach.epub` (dùng được cho mọi định dạng trừ PDF).
-
-### Cấu trúc
-
-- `src-tauri/src/epub.rs`: đọc EPUB 2/3 (container → OPF → spine, mục lục nav/NCX, tách chương theo anchor).
-- `src-tauri/src/fb2.rs`: FictionBook 2, mỗi `<section>` có tiêu đề là một chương; phần chú thích thành chương riêng.
-- `src-tauri/src/mobi.rs`: MOBI/PRC (giải nén PalmDOC và HUFF/CDIC), mục lục lấy từ liên kết `filepos`.
-- `src-tauri/src/txt.rs`, `src-tauri/src/rtf.rs`: văn bản thuần và RTF (đậm/nghiêng, outline level của Word).
-- `src-tauri/src/textbook.rs`: nhận diện tiêu đề chương, chia chương, đoán bảng mã.
-- `src-tauri/src/update.rs`: kiểm tra, tải (kiểm SHA-256) và cài bản mới từ GitHub Releases.
-- `src-tauri/src/scan.rs`: quét thư mục tìm file sách.
-- `src-tauri/src/lib.rs`: lệnh Tauri, lưu thư viện/tiến độ/cài đặt dạng JSON.
-- `src/pdf.ts`: pdf.js → dòng → đoạn văn; bỏ header/footer và số trang; chia chương theo outline (luôn ngắt đoạn ở trang đầu chương, các trang trước chương 1 thành "Mở đầu"), theo tiêu đề, hoặc theo nhóm 10 trang.
-- `src/main.ts`: giao diện. `src/i18n.ts`: bản dịch tiếng Anh (khoá là câu tiếng Việt). Thông báo lỗi phía Rust dịch trong `src-tauri/src/i18n.rs`.
-- `src-tauri/tauri.macos.conf.json`: trên macOS dùng thanh tiêu đề gốc (đèn giao thông) thay cho nút cửa sổ tự vẽ.
+- [Yêu cầu](docs/REQUIREMENTS.md): app phải làm được gì, và những gì chưa làm được
+- [Kiến trúc](docs/ARCHITECTURE.md): mã nào nằm ở đâu, cách thêm một định dạng
+- [Kiểm thử](docs/TESTING.md), [Thiết kế](docs/DESIGN.md), [Chuẩn code](docs/CODE_STYLE.md), [Bài học](docs/LESSONS.md)
 
 ### Giới hạn
 

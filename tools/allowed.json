@@ -1,0 +1,7 @@
+{
+  "files": {},
+  "vietnamese": {
+    "src-tauri/src/textbook.rs": "words that name chapters, parts and prefaces in Vietnamese books",
+    "src/devmock.ts": "sample books and folders for looking at the app in a browser"
+  }
+}
