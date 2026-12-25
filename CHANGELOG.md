@@ -2,6 +2,10 @@
 
 Mỗi dòng nói người dùng được gì, kèm mã yêu cầu. Bản mới nhất nằm trên cùng.
 
+## 0.2.2 (25/12/2026)
+
+- Biểu tượng gọn hơn: chỉ còn tờ tài liệu, bỏ hình dấu trang nhỏ ở góc (R15).
+
 ## 0.2.1 (25/12/2026)
 
 - Biểu tượng mới: một tờ tài liệu có dấu trang, không còn giống cửa sổ dòng lệnh (R15).
