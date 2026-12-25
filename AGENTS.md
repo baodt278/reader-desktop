@@ -1,6 +1,6 @@
 # Reader
 
-Trình đọc sách cho Linux, Windows và macOS: Tauri 2, Rust và TypeScript không khung, giao diện mô phỏng Claude desktop. Hướng dẫn cho AI làm việc trong kho này; chỉ ghi điều máy không tự kiểm được, giữ dưới 60 dòng.
+Trình đọc sách cho Linux và Windows: Tauri 2, Rust và TypeScript không khung, giao diện mô phỏng Claude desktop. Hướng dẫn cho AI làm việc trong kho này; chỉ ghi điều máy không tự kiểm được, giữ dưới 60 dòng.
 
 ## Lệnh
 
@@ -27,7 +27,7 @@ Trình đọc sách cho Linux, Windows và macOS: Tauri 2, Rust và TypeScript k
 6. Sửa lỗi: tìm ra nguyên nhân, viết test đỏ làm lỗi hiện lại, rồi mới sửa.
 7. Kiểm tra báo lỗi thì sửa mã, không tắt kiểm tra, không nới `csp` cho qua.
 8. Đổi giao diện thì xem tận mắt ở nền sáng và nền tối, cả hai thứ tiếng (`?demo&theme=dark&lang=en`).
-9. Báo xong thì nói kết quả thật, kể cả phần chưa thử (thường là Windows và macOS). Cập nhật `CHANGELOG.md`, `docs/TESTING.md`, `README.md` và `README.en.md` cùng lúc với mã.
+9. Báo xong thì nói kết quả thật, kể cả phần chưa thử (thường là Windows). Cập nhật `CHANGELOG.md`, `docs/TESTING.md`, `README.md` và `README.en.md` cùng lúc với mã.
 
 ## Không được đổi
 

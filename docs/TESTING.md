@@ -2,7 +2,7 @@
 
 ## Tự động
 
-`./check.sh` chạy tất cả. GitHub chạy lại mỗi lần đẩy mã lên; trên Windows và macOS thì chạy test của trang và của Rust.
+`./check.sh` chạy tất cả. GitHub chạy lại mỗi lần đẩy mã lên; trên Windows thì chạy test của trang và của Rust.
 
 | Test | Yêu cầu |
 |---|---|
@@ -22,7 +22,7 @@
 
 ## Thử tận tay
 
-Trước mỗi bản phát hành, đi hết bảng này trên Ubuntu; trên Windows và macOS thì ít nhất T01, T02, T08, T09 và T10.
+Trước mỗi bản phát hành, đi hết bảng này trên Ubuntu; trên Windows thì ít nhất T01, T02, T08, T09 và T10.
 
 | Mã | Các bước | Kết quả đúng | Yêu cầu |
 |---|---|---|---|
@@ -35,14 +35,14 @@ Trước mỗi bản phát hành, đi hết bảng này trên Ubuntu; trên Wind
 | T07 | Bấm Ctrl+F, gõ một từ không dấu có trong sách, Enter, bấm một kết quả | Có kết quả; tới đúng đoạn và đoạn đó sáng lên một chút | R08 |
 | T08 | Trong bảng Aa đổi lần lượt từng mục, cả bốn nền; chọn "Cuộn liền" rồi cuộn qua hai chương; bấm "Khôi phục mặc định" | Thấy ngay kết quả, vẫn ở đoạn đang đọc; mở lại ứng dụng vẫn còn | R09, R11 |
 | T09 | Đổi sang English rồi đổi lại, xem mọi chỗ, cả bảng Aa và một câu báo lỗi (mở file hỏng) | Chữ đổi hết, không lẫn, không bị cắt | R13 |
-| T10 | Kéo cửa sổ, nhấp đúp thanh trên, thu nhỏ, phóng to, F11, Ctrl+B, đóng (trên macOS dùng ⌘) | Như mọi ứng dụng khác của hệ điều hành | R10, R14 |
+| T10 | Kéo cửa sổ, nhấp đúp thanh trên, thu nhỏ, phóng to, F11, Ctrl+B, đóng | Như mọi ứng dụng khác của hệ điều hành | R10, R14 |
 | T11 | Cài bản trước, đọc dở một cuốn, đổi vài thiết lập, bấm "Kiểm tra ngay" rồi "Cập nhật ngay" | Lên bản mới; danh sách, chỗ đang đọc và thiết lập còn nguyên | R12, C01 |
 | T12 | Trong trình duyệt mở `http://localhost:1430/?demo&update` và `?demo&update=fail` | Thẻ báo bản mới, trạng thái đang cài, và câu báo khi bấm Huỷ | R12 |
 | T13 | Cài xong, tìm ứng dụng trong menu và trên thanh tác vụ, ở nền sáng và nền tối | Thấy biểu tượng tờ tài liệu, rõ cả ở cỡ nhỏ | R15 |
 
 ## Chưa thử được
 
-- Bản Windows và macOS chưa có người đi hết bảng trên máy thật; mới chỉ biết GitHub đóng gói được.
-- `csp` đã thử với trình duyệt Chrome và với WebKitGTK trên Ubuntu (mở một PDF thật), chưa thử trên WebView2 của Windows và WKWebView của macOS.
+- Bản Windows chưa có người đi hết bảng trên máy thật; mới chỉ biết GitHub đóng gói được.
+- `csp` đã thử với trình duyệt Chrome và với WebKitGTK trên Ubuntu (mở một PDF thật), chưa thử trên WebView2 của Windows.
 - Sau khi có `csp`, chưa có ai nhìn tận mắt cửa sổ thật trên Ubuntu; giao diện mới được so từng điểm ảnh trong Chrome.
 - Chưa đọc thử PDF tiếng Trung, Nhật, Hàn không nhúng phông.

@@ -2,6 +2,10 @@
 
 Mỗi dòng nói người dùng được gì, kèm mã yêu cầu. Bản mới nhất nằm trên cùng.
 
+## 0.2.3 (chưa phát hành)
+
+- Không còn gói cho macOS, chỉ còn Ubuntu/Debian và Windows (R14).
+
 ## 0.2.2 (25/12/2026)
 
 - Biểu tượng gọn hơn: chỉ còn tờ tài liệu, bỏ hình dấu trang nhỏ ở góc (R15).

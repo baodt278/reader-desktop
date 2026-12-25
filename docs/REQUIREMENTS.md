@@ -21,7 +21,7 @@ Một yêu cầu tốt nói người dùng làm được gì và thấy gì, kh�
 | R11 | Chọn đọc từng chương hoặc cuộn liền sang chương sau | 0.1.5 |
 | R12 | Biết khi có bản mới, và chỉ cài khi bấm nút. Tắt được việc tự kiểm tra | 0.1.6 |
 | R13 | Dùng được bằng tiếng Việt và tiếng Anh. Lần đầu theo ngôn ngữ của máy; người dùng từ trước bản này giữ tiếng Việt | 0.2.0 |
-| R14 | Cài được trên Ubuntu/Debian, Windows và macOS, phím tắt và nút cửa sổ theo thói quen của từng hệ | 0.2.0 |
+| R14 | Cài được trên Ubuntu/Debian và Windows, phím tắt và nút cửa sổ theo thói quen của từng hệ | 0.2.0 |
 | R15 | Biểu tượng nhìn như một tờ tài liệu công việc, phân biệt được với các ứng dụng khác trong menu | 0.2.1 |
 
 ## Ràng buộc
@@ -39,5 +39,6 @@ Một yêu cầu tốt nói người dùng làm được gì và thấy gì, kh�
 - PDF scan (không có lớp chữ) chưa đọc được. PDF nhiều cột có thể bị ghép sai thứ tự dòng.
 - MOBI/AZW có DRM, AZW3 (KF8) và KFX chưa đọc được. Hình ảnh trong sách chưa hiển thị.
 - RTF dùng phông tiếng Việt cũ (TCVN3/.VnTime, VNI) ra sai dấu.
-- Gói cho Windows và macOS chưa ký số nên hệ điều hành sẽ cảnh báo ở lần cài đầu. Trên macOS, cập nhật chỉ mở file `.dmg`, người dùng tự kéo vào Applications.
+- Gói cho Windows chưa ký số nên hệ điều hành sẽ cảnh báo ở lần cài đầu.
+- Không còn gói cho macOS từ sau bản 0.2.2. Mã riêng cho macOS vẫn để lại nhưng không ai kiểm.
 - Nếu `settings.json` hoặc `library.json` bị hỏng, ứng dụng bắt đầu lại từ đầu và để bản hỏng bên cạnh với đuôi `.broken`; chưa có màn hình để khôi phục.
