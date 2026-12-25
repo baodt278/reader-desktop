@@ -1,13 +1,13 @@
-//! Tiện ích chung cho các định dạng không có cấu trúc chương rõ ràng (TXT, RTF, FB2):
-//! gom chữ thành Span, nhận diện tiêu đề chương, tách khối thành chương.
+//! Shared by the formats without a clear chapter structure (TXT, RTF, FB2):
+//! collects text into spans, recognizes chapter headings, splits blocks into chapters.
 
-use crate::i18n::t as tr;
 use crate::model::{Block, Chapter, Span};
+use crate::{lang::tr, trf};
 
-/// Ký tự đánh dấu xuống dòng trong một khối (giống `<br>` của EPUB).
+/// Marks a line break inside a block (like `<br>` in EPUB).
 pub const LINE: char = '\u{2028}';
 
-/// Thêm chữ vào danh sách span, gộp với span trước nếu cùng kiểu.
+/// Adds text to the spans, into the last one when the style is the same.
 pub fn push(spans: &mut Vec<Span>, t: &str, b: bool, i: bool) {
     if t.is_empty() {
         return;
@@ -25,7 +25,7 @@ pub fn push(spans: &mut Vec<Span>, t: &str, b: bool, i: bool) {
     });
 }
 
-/// Gộp khoảng trắng, đổi LINE thành '\n', cắt khoảng trắng hai đầu.
+/// Collapses white space, turns LINE into '\n', trims both ends.
 pub fn clean(spans: Vec<Span>) -> Vec<Span> {
     let mut out: Vec<Span> = Vec::new();
     let mut prev_space = true;
@@ -78,7 +78,7 @@ pub fn clean(spans: Vec<Span>) -> Vec<Span> {
     out
 }
 
-/// Tạo khối từ span; trả về None nếu khối rỗng.
+/// Makes a block out of spans; None when it would be empty.
 pub fn block(k: &str, l: Option<u8>, spans: Vec<Span>) -> Option<Block> {
     let mut s = clean(spans);
     if s.is_empty() {
@@ -166,8 +166,8 @@ const NUMBER_WORDS: &[&str] = &[
     "ten", "eleven", "twelve", "first", "last",
 ];
 
-/// Nhận diện dòng tiêu đề kiểu "Chương 12: ...", "Quyển II", "Lời mở đầu".
-/// Trả về cấp tiêu đề (1 = quyển/phần, 2 = chương).
+/// Recognizes heading lines such as "Chương 12: ...", "Quyển II", "Lời mở đầu".
+/// Gives the level of the heading (1 = volume/part, 2 = chapter).
 pub fn heading_level(line: &str) -> Option<u8> {
     let t = line.trim();
     let n = t.chars().count();
@@ -185,7 +185,7 @@ pub fn heading_level(line: &str) -> Option<u8> {
     let mut words = low.split_whitespace();
     let first = words.next()?;
     let (kw, level) = KEYWORDS.iter().find(|(k, _)| first.starts_with(k))?;
-    // "Chương1" hoặc "Chương 1"
+    // "Chương1" or "Chương 1"
     let rest = &first[kw.len()..];
     let token = if rest.is_empty() { words.next()? } else { rest };
     let token = token.trim_matches(|c: char| c.is_ascii_punctuation());
@@ -206,7 +206,7 @@ fn chars_of(blocks: &[Block]) -> usize {
         .sum()
 }
 
-/// Chia danh sách khối thành chương theo tiêu đề; nếu không có tiêu đề thì cắt theo độ dài.
+/// Splits the blocks into chapters at the headings; without headings, by length.
 pub fn split_chapters(blocks: Vec<Block>, book_title: &str) -> Vec<Chapter> {
     let total = chars_of(&blocks).max(1);
     let mut counts = [0usize; 7];
@@ -215,7 +215,7 @@ pub fn split_chapters(blocks: Vec<Block>, book_title: &str) -> Vec<Chapter> {
             counts[b.l.unwrap_or(2).min(6) as usize] += 1;
         }
     }
-    // cấp nhỏ nhất có ≥ 2 tiêu đề mà mỗi chương trung bình không quá dài
+    // the smallest level with at least 2 headings whose chapters are not too long on average
     let level = (1..=6)
         .find(|&l| counts[l] >= 2 && total / counts[l] <= 60_000)
         .or_else(|| {
@@ -237,7 +237,7 @@ pub fn split_chapters(blocks: Vec<Block>, book_title: &str) -> Vec<Chapter> {
         if b.k == "h" && (b.l.unwrap_or(2) as usize) <= level {
             let only_heads = cur.blocks.iter().all(|x| x.k == "h");
             if only_heads {
-                // "Quyển 1" ngay trước "Chương 1" → cùng một chương
+                // "Quyển 1" right before "Chương 1" → one chapter
                 cur.title = title_of(&b);
             } else {
                 chapters.push(std::mem::replace(
@@ -257,7 +257,7 @@ pub fn split_chapters(blocks: Vec<Block>, book_title: &str) -> Vec<Chapter> {
     finish(chapters, book_title)
 }
 
-/// Cắt sách không có tiêu đề thành các phần ~15k ký tự.
+/// Cuts a book without headings into parts of about 15k characters.
 fn chunk(blocks: Vec<Block>, book_title: &str) -> Vec<Chapter> {
     const SIZE: usize = 15_000;
     let mut chapters = Vec::new();
@@ -275,7 +275,7 @@ fn chunk(blocks: Vec<Block>, book_title: &str) -> Vec<Chapter> {
         }
     }
     if !cur.is_empty() {
-        // phần cuối quá ngắn thì nối vào phần trước
+        // a very short last part joins the one before it
         match chapters.last_mut() {
             Some(prev) if size < SIZE / 4 => prev.blocks.extend(cur),
             _ => chapters.push(Chapter {
@@ -293,19 +293,19 @@ fn chunk(blocks: Vec<Block>, book_title: &str) -> Vec<Chapter> {
 pub fn finish(mut chapters: Vec<Chapter>, book_title: &str) -> Vec<Chapter> {
     chapters.retain(|c| !c.blocks.is_empty());
     let single = chapters.len() == 1;
-    for (i, c) in chapters.iter_mut().enumerate() {
+    for (n, c) in (1..).zip(chapters.iter_mut()) {
         if c.title.trim().is_empty() {
-            c.title = if i == 0 && single {
+            c.title = if single {
                 book_title.to_string()
             } else {
-                format!("{} {}", tr("Phần", "Part"), i + 1)
+                trf!("Part {n}", "Phần {n}")
             };
         }
     }
     chapters
 }
 
-/// Tên file không có phần mở rộng (bỏ cả ".fb2" trong ".fb2.zip").
+/// The file name without its ending (also drops the ".fb2" of ".fb2.zip").
 pub fn file_stem(path: &str) -> String {
     let name = std::path::Path::new(path)
         .file_name()
@@ -321,13 +321,13 @@ pub fn file_stem(path: &str) -> String {
     .unwrap_or(name.len());
     let s = name[..cut].trim().to_string();
     if s.is_empty() {
-        tr("Không tên", "Untitled")
+        tr("Untitled", "Không tên").into()
     } else {
         s
     }
 }
 
-/// Giải mã byte thành chuỗi: BOM → UTF-8 hợp lệ → đoán bảng mã.
+/// Turns bytes into text: BOM → valid UTF-8 → a guess at the encoding.
 pub fn decode_guess(bytes: &[u8]) -> String {
     if let Some((enc, bom)) = encoding_rs::Encoding::for_bom(bytes) {
         return enc
@@ -338,7 +338,7 @@ pub fn decode_guess(bytes: &[u8]) -> String {
     if let Ok(s) = std::str::from_utf8(bytes) {
         return s.to_string();
     }
-    // UTF-16 không có BOM: nhiều byte 0 ở vị trí chẵn/lẻ
+    // UTF-16 without a BOM: many zero bytes at even or odd places
     let sample = &bytes[..bytes.len().min(4096)];
     let zeros_odd = sample
         .iter()
@@ -366,7 +366,7 @@ pub fn decode_guess(bytes: &[u8]) -> String {
     nfc(&enc.decode_without_bom_handling(bytes).0)
 }
 
-/// Windows-1258 tách dấu thanh thành ký tự tổ hợp; gộp lại để so khớp và hiển thị chuẩn.
+/// Windows-1258 keeps tone marks as combining characters; join them so that text compares and shows well.
 pub fn nfc(s: &str) -> String {
     use unicode_normalization::UnicodeNormalization;
     if s.chars().any(|c| ('\u{300}'..='\u{36f}').contains(&c)) {

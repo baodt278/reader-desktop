@@ -1,4 +1,4 @@
-// Biểu tượng nét mảnh, tự vẽ (24×24, stroke = currentColor)
+// Thin line icons, drawn for this app (24×24, stroke = currentColor)
 const svg = (d: string, size = 18) =>
   `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
 
@@ -45,3 +45,4 @@ export const icons = {
   refresh: svg(`<path d="M19 12a7 7 0 1 1-2.1-5M19 4v4h-4"/>`),
   chevronRight: svg(`<path d="M10 7l5 5-5 5"/>`, 14),
 };
+export type IconName = keyof typeof icons;

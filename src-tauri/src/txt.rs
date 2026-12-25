@@ -1,17 +1,17 @@
-//! Đọc file văn bản thuần (.txt): đoán bảng mã, ghép dòng thành đoạn, tách chương.
+//! Reads plain text (.txt): guesses the encoding, joins lines into paragraphs, splits chapters.
 
-use crate::i18n::t as tr;
 use crate::model::{Block, Book};
 use crate::textbook::{self, heading_level, text_block};
+use crate::{lang::tr, trf};
 
 pub fn parse(path: &str) -> Result<Book, String> {
     let bytes = std::fs::read(path)
-        .map_err(|e| format!("{}: {e}", tr("Không mở được file", "Cannot open file")))?;
+        .map_err(|e| trf!("Cannot open file: {e}", "Không mở được file: {e}"))?;
     let text = textbook::decode_guess(&bytes);
     let title = textbook::file_stem(path);
     let blocks = paragraphs(&text);
     if blocks.is_empty() {
-        return Err(tr("File trống", "The file is empty"));
+        return Err(tr("The file is empty", "File trống").into());
     }
     Ok(Book {
         id: String::new(),
@@ -23,7 +23,7 @@ pub fn parse(path: &str) -> Result<Book, String> {
     })
 }
 
-/// Độ dài (ký tự) mà các dòng bị ngắt cứng hay chạm tới, nếu file có kiểu ngắt dòng cố định.
+/// The length (in characters) that hard-wrapped lines usually reach, when the file has a fixed wrap.
 fn wrap_width(lines: &[&str]) -> Option<usize> {
     let mut lens: Vec<usize> = lines
         .iter()
@@ -79,7 +79,7 @@ pub(crate) fn paragraphs(text: &str) -> Vec<Block> {
         }
         match wrap {
             None => {
-                // mỗi dòng là một đoạn
+                // every line is a paragraph
                 buf.push_str(l);
                 flush(&mut buf, &mut out);
             }
@@ -90,7 +90,7 @@ pub(crate) fn paragraphs(text: &str) -> Vec<Block> {
                     flush(&mut buf, &mut out);
                     continue;
                 }
-                // dòng mới thụt đầu dòng → đoạn mới
+                // an indented line → a new paragraph
                 if line.starts_with([' ', '\t', '\u{3000}']) && !buf.is_empty() {
                     flush(&mut buf, &mut out);
                 }
@@ -98,7 +98,7 @@ pub(crate) fn paragraphs(text: &str) -> Vec<Block> {
                     buf.push(' ');
                 }
                 buf.push_str(l.trim());
-                // dòng ngắn kết thúc câu → hết đoạn
+                // a short line that ends a sentence → the paragraph is over
                 if l.chars().count() * 100 < w * 70 && ends_sentence(l) {
                     flush(&mut buf, &mut out);
                 }

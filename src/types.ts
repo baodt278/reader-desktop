@@ -11,7 +11,7 @@ export interface Book {
 }
 export interface Progress {
   chapter: number;
-  /** chỉ số khối đầu tiên đang thấy trên màn hình */
+  /** index of the first block visible on the screen */
   block: number;
   pct?: number;
 }
@@ -32,23 +32,23 @@ export interface Settings {
   fontSize: number;
   lineHeight: number;
   width: number;
-  /** họ phông cho phần đọc */
+  /** font family of the text */
   font: string;
-  /** họ phông cho giao diện */
+  /** font family of the interface */
   uiFont: string;
   align: "left" | "justify";
-  /** chapter: mỗi lần một chương, có nút chương trước/sau; continuous: cuộn liền sang chương kế */
+  /** chapter: one chapter at a time, with previous/next buttons; continuous: scrolling goes on into the next chapter */
   scroll: "chapter" | "continuous";
   theme: Theme;
   sidebar: boolean;
   toc: boolean;
-  /** ngôn ngữ giao diện */
+  /** language of the interface */
   lang: "vi" | "en";
-  /** tự kiểm tra bản mới trên GitHub (tối đa 1 lần/ngày) */
+  /** look for new versions on GitHub (at most once a day) */
   autoUpdate: boolean;
-  /** thời điểm kiểm tra gần nhất (ms) */
+  /** when that was last done (ms) */
   lastUpdateCheck: number;
-  /** các thư mục đang được mở rộng trong cây */
+  /** the folders open in the tree */
   expanded: string[];
 }
 export interface FileNode { name: string; path: string; size: number; mtime: number }

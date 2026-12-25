@@ -1,4 +1,4 @@
-//! Quét thư mục tìm sách (EPUB, PDF, FB2, MOBI, TXT, RTF), chỉ giữ các nhánh có sách.
+//! Looks for books in a folder (EPUB, PDF, FB2, MOBI, TXT, RTF) and keeps only the branches that have some.
 
 use serde::Serialize;
 use std::fs;
@@ -24,7 +24,8 @@ pub struct DirNode {
 const MAX_DEPTH: usize = 6;
 const MAX_ENTRIES: usize = 20_000;
 
-fn is_book(name: &str) -> bool {
+/// Goes by the ending of the name. The page has the same list in src/text.ts.
+pub fn is_book(name: &str) -> bool {
     let n = name.to_lowercase();
     [
         ".epub", ".pdf", ".fb2", ".fb2.zip", ".fbz", ".mobi", ".prc", ".azw", ".txt", ".rtf",
@@ -99,4 +100,34 @@ fn walk(dir: &Path, depth: usize, budget: &mut usize) -> Option<DirNode> {
         dirs,
         files,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keeps_only_books_and_the_folders_that_have_some() {
+        let dir = std::env::temp_dir().join(format!("reader-scan-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        for f in [
+            "b.txt",
+            "A.EPUB",
+            "photo.jpg",
+            "deep/x/c.fb2.zip",
+            "empty/n.md",
+            ".git/d.pdf",
+        ] {
+            let path = dir.join(f);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, "").unwrap();
+        }
+        let tree = scan(&dir);
+        let files: Vec<&str> = tree.files.iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(files, ["A.EPUB", "b.txt"]);
+        let dirs: Vec<&str> = tree.dirs.iter().map(|d| d.name.as_str()).collect();
+        assert_eq!(dirs, ["deep"]);
+        assert_eq!(tree.dirs[0].dirs[0].files[0].name, "c.fb2.zip");
+        fs::remove_dir_all(dir).unwrap();
+    }
 }

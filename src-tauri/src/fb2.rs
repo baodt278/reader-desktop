@@ -1,27 +1,27 @@
-//! Đọc FictionBook 2 (.fb2, .fb2.zip): mỗi <section> có tiêu đề là một chương.
+//! Reads FictionBook 2 (.fb2, .fb2.zip): every <section> with a title is a chapter.
 
-use crate::i18n::t as tr;
 use crate::model::{Block, Book, Chapter, Span};
 use crate::textbook::{self, push, LINE};
+use crate::{lang::tr, trf};
 use roxmltree::Node;
 use std::io::Read;
 
 fn read_bytes(path: &str) -> Result<Vec<u8>, String> {
     let data = std::fs::read(path)
-        .map_err(|e| format!("{}: {e}", tr("Không mở được file", "Cannot open file")))?;
+        .map_err(|e| trf!("Cannot open file: {e}", "Không mở được file: {e}"))?;
     if !data.starts_with(b"PK") {
         return Ok(data);
     }
-    // .fb2.zip / .fbz: lấy file .fb2 đầu tiên trong gói
+    // .fb2.zip / .fbz: take the first .fb2 in the archive
     let mut zip = zip::ZipArchive::new(std::io::Cursor::new(data))
-        .map_err(|e| format!("{}: {e}", tr("File nén hỏng", "Broken archive")))?;
+        .map_err(|e| trf!("Broken archive: {e}", "File nén hỏng: {e}"))?;
     let name = (0..zip.len())
         .filter_map(|i| zip.by_index(i).ok().map(|f| f.name().to_string()))
         .find(|n| n.to_lowercase().ends_with(".fb2"))
         .ok_or_else(|| {
             tr(
-                "Không thấy file .fb2 trong gói nén",
                 "No .fb2 file in the archive",
+                "Không thấy file .fb2 trong gói nén",
             )
         })?;
     let mut buf = Vec::new();
@@ -32,7 +32,7 @@ fn read_bytes(path: &str) -> Result<Vec<u8>, String> {
     Ok(buf)
 }
 
-/// Giải mã theo khai báo `encoding="..."` trong phần đầu XML.
+/// Decodes as the `encoding="..."` at the start of the XML says.
 fn decode(bytes: &[u8]) -> String {
     if let Some((enc, bom)) = encoding_rs::Encoding::for_bom(bytes) {
         return enc
@@ -71,7 +71,7 @@ fn plain(n: &Node) -> String {
     t.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// Chữ trong một phần tử dạng đoạn (p, v, subtitle…), giữ đậm/nghiêng.
+/// The text of a paragraph-like element (p, v, subtitle…), with its bold and italic.
 fn inline(n: Node, b: bool, i: bool, out: &mut Vec<Span>) {
     for c in n.children() {
         if c.is_text() {
@@ -94,7 +94,7 @@ fn para(k: &str, l: Option<u8>, n: Node) -> Option<Block> {
     textbook::block(k, l, spans)
 }
 
-/// Các dòng p trong <title> → một khối tiêu đề nhiều dòng + chuỗi tiêu đề một dòng.
+/// The p lines in a <title> → one heading block of several lines, and the title on one line.
 fn title_block(n: Node, level: u8) -> Option<(Block, String)> {
     let lines: Vec<String> = n
         .children()
@@ -121,7 +121,7 @@ fn title_block(n: Node, level: u8) -> Option<(Block, String)> {
 
 struct Ctx {
     chapters: Vec<Chapter>,
-    /// trong phần chú thích: không tách chương
+    /// inside the notes: no new chapters
     flat: bool,
 }
 
@@ -150,9 +150,9 @@ impl Ctx {
         let only_heads = self
             .chapters
             .last()
-            .map_or(false, |c| c.blocks.iter().all(|b| b.k == "h"));
+            .is_some_and(|c| c.blocks.iter().all(|b| b.k == "h"));
         if only_heads {
-            // "Phần 1" không có nội dung riêng → gộp với chương con đầu tiên
+            // "Part 1" without text of its own → goes together with its first chapter
             let c = self.cur();
             c.title = title;
             c.blocks.push(block);
@@ -164,12 +164,12 @@ impl Ctx {
         }
     }
 
-    /// Nội dung dạng khối: p, poem, cite, epigraph, subtitle, table, section…
+    /// Block content: p, poem, cite, epigraph, subtitle, table, section…
     fn content(&mut self, n: Node, depth: u8, quote: bool) {
         for c in n.children().filter(|c| c.is_element()) {
             let pk = if quote { "q" } else { "p" };
             match c.tag_name().name() {
-                "title" => {} // đã xử lý ở section
+                "title" => {} // section has done it already
                 "p" => self.add(para(pk, None, c)),
                 "subtitle" => self.add(para("h", Some((depth + 2).min(6)), c)),
                 "text-author" => self.add(para("q", None, c)),
@@ -219,7 +219,7 @@ impl Ctx {
 
     fn section(&mut self, n: Node, depth: u8) {
         let level = (depth + 1).min(6);
-        // section không tiêu đề: nối vào chương hiện tại
+        // a section without a title joins the current chapter
         if let Some((block, title)) = child(&n, "title").and_then(|t| title_block(t, level)) {
             self.start(block, title);
         }
@@ -235,7 +235,7 @@ pub fn parse(path: &str) -> Result<Book, String> {
         ..Default::default()
     };
     let doc = roxmltree::Document::parse_with_options(&xml, opts)
-        .map_err(|e| format!("{}: {e}", tr("FB2 lỗi", "Invalid FB2")))?;
+        .map_err(|e| trf!("Invalid FB2: {e}", "FB2 lỗi: {e}"))?;
     let root = doc.root_element();
 
     let mut title = String::new();
@@ -279,7 +279,7 @@ pub fn parse(path: &str) -> Result<Book, String> {
             let t = child(&body, "title")
                 .map(|t| plain(&t))
                 .filter(|t| !t.is_empty())
-                .unwrap_or_else(|| tr("Chú thích", "Notes"));
+                .unwrap_or_else(|| tr("Notes", "Chú thích").into());
             ctx.flat = false;
             ctx.chapters.push(Chapter {
                 title: t.clone(),
@@ -287,7 +287,7 @@ pub fn parse(path: &str) -> Result<Book, String> {
             });
             ctx.flat = true;
             for s in body.children().filter(|c| is(c, "section")) {
-                // tiêu đề chú thích chỉ là số → in đậm thay vì làm tiêu đề lớn
+                // the title of a note is only a number → bold text instead of a large heading
                 if let Some(t) = child(&s, "title") {
                     let txt = plain(&t);
                     ctx.add(textbook::block(
@@ -307,14 +307,14 @@ pub fn parse(path: &str) -> Result<Book, String> {
         if let Some((b, _)) = child(&body, "title").and_then(|t| title_block(t, 1)) {
             ctx.add(Some(b));
         }
-        // đúng chuẩn thì body chỉ chứa section, nhưng nhiều file có cả <p> nằm ngoài
+        // by the standard a body holds only sections, but many files also have <p> outside them
         ctx.content(body, 0, false);
     }
 
     let mut chapters = ctx.chapters;
     let main_end = main_end.unwrap_or(chapters.len());
     if main_end == 1 {
-        // không có section nào có tiêu đề: tách theo tiêu đề con hoặc độ dài
+        // no section has a title: split by subheadings or by length
         let first = chapters.remove(0);
         let mut split = textbook::split_chapters(first.blocks, &title);
         split.extend(chapters);
@@ -323,9 +323,10 @@ pub fn parse(path: &str) -> Result<Book, String> {
     let chapters = textbook::finish(chapters, &title);
     if chapters.is_empty() {
         return Err(tr(
-            "Không tìm thấy nội dung chữ trong FB2",
             "No text found in this FB2",
-        ));
+            "Không tìm thấy nội dung chữ trong FB2",
+        )
+        .into());
     }
     Ok(Book {
         id: String::new(),
@@ -361,7 +362,7 @@ mod tests {
         assert_eq!(b.title, "Chí Phèo");
         assert_eq!(b.author, "Nam Cao");
         let titles: Vec<&str> = b.chapters.iter().map(|c| c.title.as_str()).collect();
-        assert_eq!(titles, ["Chương 1: Mở đầu", "Chương 2", "Chú thích"]);
+        assert_eq!(titles, ["Chương 1: Mở đầu", "Chương 2", "Notes"]);
         let c1 = &b.chapters[0].blocks;
         assert_eq!(block_text(&c1[0]), "Chí Phèo");
         assert_eq!(block_text(&c1[2]), "Chương 1\nMở đầu");

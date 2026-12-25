@@ -33,7 +33,7 @@ export async function parsePdf(
   const doc = await task.promise;
   const n = doc.numPages;
 
-  // 1. Gom chữ thành dòng
+  // 1. Collect the text into lines
   const pages: Line[][] = [];
   for (let p = 1; p <= n; p++) {
     const page = await doc.getPage(p);
@@ -75,7 +75,7 @@ export async function parsePdf(
     if (onProgress && (p % 5 === 0 || p === n)) onProgress(p, n);
   }
 
-  // 2. Bỏ header/footer lặp lại và số trang
+  // 2. Drop repeated headers/footers and page numbers
   const norm = (s: string) => s.toLowerCase().replace(/\d+/g, "#").trim();
   const edgeCount = new Map<string, number>();
   for (const lines of pages) {
@@ -96,20 +96,20 @@ export async function parsePdf(
 
   const all = pages.flat();
   if (all.reduce((s, l) => s + l.text.length, 0) < 50) {
-    throw new Error(tr("PDF không có lớp chữ (có thể là bản scan), chưa đọc được."));
+    throw new Error(tr("This PDF has no text layer (probably a scan) and can't be read yet.", "PDF không có lớp chữ (có thể là bản scan), chưa đọc được."));
   }
   const bodyH = median(all.flatMap((l) => Array(Math.min(20, Math.ceil(l.text.length / 20))).fill(l.h)));
-  // Không dùng trung vị: truyện nhiều lời thoại thì phần lớn dòng là dòng thụt đầu đoạn,
-  // trung vị sẽ rơi vào vị trí thụt chứ không phải lề trái thật.
+  // Not the median: in a story with much dialogue most lines are the indented first lines of a paragraph,
+  // so the median would be the indent and not the real left margin.
   const left = quantile(all.map((l) => Math.round(l.x)), 0.1);
   const right = quantile(all.map((l) => Math.round(l.right)), 0.9);
   const width = Math.max(1, right - left);
 
-  // trang bắt đầu chương theo mục lục PDF: luôn ngắt đoạn ở đó
+  // pages where a chapter starts by the outline of the PDF: always break the paragraph there
   const marks = await outlineMarks(doc);
   const markPages = new Set(marks.map((m) => m.page));
 
-  // 3. Ghép dòng thành đoạn
+  // 3. Join lines into paragraphs
   type PB = Block & { page: number; size: number };
   const blocks: PB[] = [];
   let cur: PB | null = null;
@@ -127,13 +127,13 @@ export async function parsePdf(
       const gap = prev.y - l.y;
       if (samePage && (gap > prev.h * 1.75 || gap < 0)) newPara = true;
       else if (!samePage) {
-        // sang trang mới: nối tiếp nếu dòng trước chưa hết câu
+        // a new page: the paragraph goes on when the line before did not end its sentence
         newPara = (/[.!?:…"”)]$/.test(prev.text) && prev.right < left + width * 0.85) || markPages.has(l.page);
       } else newPara = false;
       if (l.x > left + bodyH * 1.2 && l.x < left + width * 0.3 && !isHeading) newPara = true;
       if (prev.right < left + width * 0.75 && /[.!?:…"”)]$/.test(prev.text)) newPara = true;
       if (bullet) newPara = true;
-      // chữ đầu đoạn tách riêng một dòng (kiểu chữ hoa đầu chương: "Mèo" / "Gấu gần như…") → nối lại
+      // the first word of a paragraph alone on a line (a drop cap: "Once" / "upon a time…") → join it again
       const c0 = cur as PB;
       if (samePage && c0.k === "p" && c0.s[0].t === prev.text && prev.text.length <= 12 && !/[.!?:…"”»),;-]$/.test(prev.text) && !isHeading && !bullet) newPara = false;
       const curHeading: boolean = (cur as PB).k === "h";
@@ -158,30 +158,30 @@ export async function parsePdf(
   }
   flush();
 
-  // 4. Chia chương: theo mục lục PDF, nếu không có thì theo tiêu đề lớn, cuối cùng theo nhóm trang
+  // 4. Chapters: by the outline of the PDF, else by large headings, else by groups of pages
   let chapters: Chapter[] = [];
   if (marks.length >= 2) {
-    // các trang trước chương đầu (bìa, bản quyền, lời đề tặng) thành phần "Mở đầu"
+    // the pages before the first chapter (cover, copyright, dedication) become "Front matter"
     const front = blocks.filter((b) => b.page < marks[0].page);
-    if (front.length) chapters.push({ title: tr("Mở đầu"), blocks: front.map(strip) });
+    if (front.length) chapters.push({ title: tr("Front matter", "Mở đầu"), blocks: front.map(strip) });
     for (let i = 0; i < marks.length; i++) {
       const from = marks[i].page;
       const to = i + 1 < marks.length ? marks[i + 1].page : Infinity;
       const bs = blocks.filter((b) => b.page >= from && b.page < to);
-      // mục lục chỉ ghi số ("1", "2"…) thì hiện là "Chương 1"
-      const title = /^\d{1,4}$/.test(marks[i].title) ? tr("Chương {n}", { n: marks[i].title }) : marks[i].title;
+      // an outline with only numbers ("1", "2"…) shows as "Chapter 1"
+      const title = /^\d{1,4}$/.test(marks[i].title) ? tr("Chapter {n}", "Chương {n}", { n: marks[i].title }) : marks[i].title;
       if (bs.length) chapters.push({ title, blocks: bs.map(strip) });
     }
   }
   if (chapters.length < 2) {
-    // cấp tiêu đề lớn nhất có số lượng hợp lý (3–400) được dùng làm ranh giới chương
+    // the largest heading level with a sensible count (3–400) marks the chapters
     const level = [1, 2, 3].find((lv) => {
       const k = blocks.filter((b) => b.k === "h" && b.l === lv).length;
       return k >= 3 && k <= 400;
     });
     if (level) {
       chapters = [];
-      let c: Chapter = { title: tr("Mở đầu"), blocks: [] };
+      let c: Chapter = { title: tr("Front matter", "Mở đầu"), blocks: [] };
       for (const b of blocks) {
         if (b.k === "h" && b.l === level) {
           if (c.blocks.length) chapters.push(c);
@@ -195,7 +195,7 @@ export async function parsePdf(
       const step = 10;
       for (let p = 1; p <= n; p += step) {
         const bs = blocks.filter((b) => b.page >= p && b.page < p + step);
-        if (bs.length) chapters.push({ title: tr("Trang {a}–{b}", { a: p, b: Math.min(n, p + step - 1) }), blocks: bs.map(strip) });
+        if (bs.length) chapters.push({ title: tr("Pages {a}–{b}", "Trang {a}–{b}", { a: p, b: Math.min(n, p + step - 1) }), blocks: bs.map(strip) });
       }
     }
   }
@@ -207,7 +207,7 @@ export async function parsePdf(
     title = (meta?.info?.Title ?? "").trim();
     author = (meta?.info?.Author ?? "").trim();
   } catch {
-    /* bỏ qua */
+    /* the file name will do */
   }
   if (!title || /^untitled|microsoft word/i.test(title)) {
     title = path.split(/[\\/]/).pop()!.replace(/\.pdf$/i, "");
@@ -225,7 +225,7 @@ async function outlineMarks(doc: pdfjs.PDFDocumentProxy): Promise<{ title: strin
     const outline = await doc.getOutline();
     if (!outline?.length) return [];
     let items = outline;
-    // mục lục chỉ có 1–2 mục gốc (tên sách) thì lấy cấp con
+    // an outline with 1–2 root items (the title of the book): take their children
     if (items.length <= 2 && items.some((i) => i.items?.length)) items = items.flatMap((i) => i.items ?? []);
     const out: { title: string; page: number }[] = [];
     for (const it of items) {
@@ -235,9 +235,9 @@ async function outlineMarks(doc: pdfjs.PDFDocumentProxy): Promise<{ title: strin
         if (!Array.isArray(dest)) continue;
         const ref = dest[0];
         const idx = typeof ref === "number" ? ref : await doc.getPageIndex(ref);
-        out.push({ title: (it.title || "").trim() || tr("Trang {n}", { n: idx + 1 }), page: idx + 1 });
+        out.push({ title: (it.title || "").trim() || tr("Page {n}", "Trang {n}", { n: idx + 1 }), page: idx + 1 });
       } catch {
-        /* mục lỗi thì bỏ */
+        /* leave out a broken item */
       }
     }
     out.sort((a, b) => a.page - b.page);

@@ -1,10 +1,10 @@
-//! Đọc MOBI / PRC (Mobipocket, không DRM): giải nén PalmDOC hoặc HUFF/CDIC,
-//! dựng mục lục từ các liên kết `filepos`, rồi trích khối như EPUB.
+//! Reads MOBI / PRC (Mobipocket without DRM): unpacks PalmDOC or HUFF/CDIC,
+//! builds the table of contents from the `filepos` links, then takes the blocks out as for EPUB.
 
 use crate::epub;
-use crate::i18n::t as tr;
 use crate::model::Book;
 use crate::textbook;
+use crate::{lang::tr, trf};
 use scraper::{Html, Selector};
 use std::collections::{BTreeSet, HashMap};
 
@@ -51,7 +51,7 @@ fn palmdoc(data: &[u8], out: &mut Vec<u8>) {
     }
 }
 
-/// Kích thước phần dữ liệu đuôi của một record văn bản (theo cờ extra flags).
+/// Size of the trailing data of a text record (by the extra flags).
 fn trailing_size(rec: &[u8], flags: u16) -> usize {
     let mut size = 0usize;
     let mut f = flags >> 1;
@@ -79,7 +79,7 @@ fn trailing_size(rec: &[u8], flags: u16) -> usize {
 }
 
 // ---------------------------------------------------------------------------
-// HUFF/CDIC (sách xuất từ Kindle Publisher)
+// HUFF/CDIC (books made with Kindle Publisher)
 
 struct Huff {
     dict1: Vec<(u32, bool, u32)>,
@@ -91,7 +91,7 @@ struct Huff {
 impl Huff {
     fn new(huff: &[u8], cdics: &[&[u8]]) -> Result<Huff, String> {
         if huff.get(0..4) != Some(b"HUFF") {
-            return Err(tr("Bảng HUFF hỏng", "Broken HUFF table"));
+            return Err(tr("Broken HUFF table", "Bảng HUFF hỏng").into());
         }
         let off1 = u32_at(huff, 8).ok_or("HUFF")? as usize;
         let off2 = u32_at(huff, 12).ok_or("HUFF")? as usize;
@@ -119,7 +119,7 @@ impl Huff {
         let mut dict = Vec::new();
         for c in cdics {
             if c.get(0..4) != Some(b"CDIC") {
-                return Err(tr("Bảng CDIC hỏng", "Broken CDIC table"));
+                return Err(tr("Broken CDIC table", "Bảng CDIC hỏng").into());
             }
             let hlen = u32_at(c, 4).ok_or("CDIC")? as usize;
             let total = u32_at(c, 8).ok_or("CDIC")? as usize;
@@ -206,14 +206,15 @@ struct Raw {
 }
 
 fn read_raw(data: &[u8]) -> Result<Raw, String> {
-    let bad = || tr("File MOBI hỏng", "Broken MOBI file");
+    let bad = || tr("Broken MOBI file", "File MOBI hỏng").to_string();
     let kind = data.get(60..68).ok_or_else(bad)?;
     let is_mobi = kind == b"BOOKMOBI";
     if !is_mobi && kind != b"TEXtREAd" {
         return Err(tr(
-            "Không phải file MOBI/PRC (có thể là AZW3/KFX — chưa hỗ trợ)",
             "Not a MOBI/PRC file (AZW3/KFX are not supported yet)",
-        ));
+            "Không phải file MOBI/PRC (có thể là AZW3/KFX — chưa hỗ trợ)",
+        )
+        .into());
     }
     let count = u16_at(data, 76).ok_or_else(bad)? as usize;
     let mut offs = Vec::with_capacity(count + 1);
@@ -235,9 +236,10 @@ fn read_raw(data: &[u8]) -> Result<Raw, String> {
     let encryption = u16_at(r0, 12).unwrap_or(0);
     if encryption != 0 {
         return Err(tr(
-            "Sách MOBI có DRM, không đọc được",
             "This MOBI book is DRM-protected and cannot be opened",
-        ));
+            "Sách MOBI có DRM, không đọc được",
+        )
+        .into());
     }
 
     let mut utf8 = false;
@@ -274,7 +276,7 @@ fn read_raw(data: &[u8]) -> Result<Raw, String> {
         if mlen >= 0xe4 {
             extra_flags = u16_at(r0, 242).unwrap_or(0);
         }
-        // EXTH: 100 = tác giả, 503 = tên sách
+        // EXTH: 100 = author, 503 = title
         if u32_at(r0, 128).unwrap_or(0) & 0x40 != 0 {
             let e = 16 + mlen;
             if r0.get(e..e + 4) == Some(b"EXTH") {
@@ -323,9 +325,9 @@ fn read_raw(data: &[u8]) -> Result<Raw, String> {
             2 => palmdoc(r, &mut text),
             17480 => huff.as_mut().unwrap().unpack(r, &mut text, 0),
             c => {
-                return Err(format!(
-                    "{} ({c})",
-                    tr("Kiểu nén MOBI không hỗ trợ", "Unsupported MOBI compression")
+                return Err(trf!(
+                    "Unsupported MOBI compression ({c})",
+                    "Kiểu nén MOBI không hỗ trợ ({c})"
                 ))
             }
         }
@@ -347,7 +349,7 @@ fn read_raw(data: &[u8]) -> Result<Raw, String> {
     })
 }
 
-/// Chèn `<a id="fpN">` vào đúng vị trí byte mà các liên kết `filepos=N` trỏ tới.
+/// Puts `<a id="fpN">` at the very byte the `filepos=N` links point to.
 fn insert_anchors(text: &[u8]) -> Vec<u8> {
     let mut targets = BTreeSet::new();
     let pat = b"filepos=";
@@ -378,7 +380,7 @@ fn insert_anchors(text: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(text.len() + targets.len() * 24);
     let mut last = 0;
     for t in targets {
-        // nếu vị trí rơi vào giữa một thẻ thì lùi về đầu thẻ
+        // a position in the middle of a tag moves back to the start of that tag
         let mut at = t;
         if let Some(lt) = text[last..t].iter().rposition(|&b| b == b'<') {
             let lt = last + lt;
@@ -395,7 +397,7 @@ fn insert_anchors(text: &[u8]) -> Vec<u8> {
 }
 
 fn looks_like_note(t: &str) -> bool {
-    // "[1]", "[←12]", "*", "†"… : chỉ có số và ký hiệu
+    // "[1]", "[←12]", "*", "†"…: only digits and signs
     t.chars()
         .filter(|c| c.is_alphanumeric())
         .all(|c| c.is_ascii_digit())
@@ -404,7 +406,7 @@ fn looks_like_note(t: &str) -> bool {
 
 pub fn parse(path: &str) -> Result<Book, String> {
     let data = std::fs::read(path)
-        .map_err(|e| format!("{}: {e}", tr("Không mở được file", "Cannot open file")))?;
+        .map_err(|e| trf!("Cannot open file: {e}", "Không mở được file: {e}"))?;
     let raw = read_raw(&data)?;
     let title = if raw.title.is_empty() {
         textbook::file_stem(path)
@@ -423,7 +425,7 @@ pub fn parse(path: &str) -> Result<Book, String> {
                 .into_owned()
         };
 
-        // mục lục = các liên kết filepos có chữ, sắp theo vị trí đích
+        // table of contents = the filepos links that have text, in the order of their targets
         let doc = Html::parse_document(&html);
         let sel = Selector::parse("a[filepos]").unwrap();
         let mut toc: Vec<(usize, String)> = Vec::new();
@@ -458,14 +460,14 @@ pub fn parse(path: &str) -> Result<Book, String> {
         let mut chapters = Vec::new();
         epub::add_segments(&mut chapters, segments, None);
         if chapters.len() <= 1 {
-            // không có mục lục / ngắt trang: chia theo tiêu đề h1–h3 hoặc theo độ dài
+            // no table of contents and no page breaks: split by h1–h3 or by length
             let blocks = chapters.into_iter().flat_map(|c| c.blocks).collect();
             textbook::split_chapters(blocks, &title)
         } else {
             textbook::finish(chapters, &title)
         }
     } else {
-        // PalmDOC chữ thuần
+        // PalmDOC plain text
         let text = if raw.utf8 {
             String::from_utf8_lossy(&raw.text).into_owned()
         } else {
@@ -476,9 +478,10 @@ pub fn parse(path: &str) -> Result<Book, String> {
 
     if chapters.is_empty() {
         return Err(tr(
-            "Không tìm thấy nội dung chữ trong MOBI",
             "No text found in this MOBI",
-        ));
+            "Không tìm thấy nội dung chữ trong MOBI",
+        )
+        .into());
     }
     Ok(Book {
         id: String::new(),
@@ -508,9 +511,9 @@ mod tests {
 
     #[test]
     fn trailing_multibyte() {
-        // cờ multibyte: byte cuối & 3 = 1 → bỏ 2 byte
+        // the multibyte flag: last byte & 3 = 1 → drop 2 bytes
         assert_eq!(trailing_size(&[b'x', b'y', 0x01], 1), 2);
-        // một mục đuôi độ dài 3 (varint 0x83)
+        // one trailing entry of length 3 (varint 0x83)
         assert_eq!(trailing_size(&[b'x', b'a', b'b', 0x83], 2), 3);
     }
 

@@ -1,7 +1,7 @@
-//! Đọc EPUB 2/3: container.xml → OPF → spine + mục lục → các khối nội dung.
+//! Reads EPUB 2/3: container.xml → OPF → spine and table of contents → blocks of text.
 
-use crate::i18n::t as tr;
 use crate::model::{Block, Book, Chapter, Span};
+use crate::{lang::tr, trf};
 use ego_tree::NodeRef;
 use scraper::{Html, Node, Selector};
 use std::collections::HashMap;
@@ -42,7 +42,7 @@ fn percent_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// Ghép `href` (tương đối) vào thư mục `base`, xử lý `..` và `.`.
+/// Joins `href` (relative) to the folder `base`, following `..` and `.`.
 fn resolve(base: &str, href: &str) -> String {
     let href = percent_decode(href);
     let mut parts: Vec<&str> = if href.starts_with('/') {
@@ -89,37 +89,37 @@ struct ManifestItem {
     props: String,
 }
 
-/// Một mục trong mục lục: (đường dẫn file đã resolve, fragment, tiêu đề).
+/// One line of the table of contents: (resolved file path, fragment, title).
 type TocEntry = (String, Option<String>, String);
 
 pub fn parse(path: &str) -> Result<Book, String> {
-    let file = File::open(path)
-        .map_err(|e| format!("{}: {e}", tr("Không mở được file", "Cannot open file")))?;
-    let mut zip = zip::ZipArchive::new(file)
-        .map_err(|e| format!("{}: {e}", tr("EPUB hỏng", "Broken EPUB")))?;
+    let file =
+        File::open(path).map_err(|e| trf!("Cannot open file: {e}", "Không mở được file: {e}"))?;
+    let mut zip =
+        zip::ZipArchive::new(file).map_err(|e| trf!("Broken EPUB: {e}", "EPUB hỏng: {e}"))?;
 
     // 1. container.xml → OPF
     let container = read_text(&mut zip, "META-INF/container.xml").ok_or_else(|| {
         tr(
-            "Thiếu META-INF/container.xml",
             "Missing META-INF/container.xml",
+            "Thiếu META-INF/container.xml",
         )
     })?;
     let cdoc = roxmltree::Document::parse_with_options(&container, xml_opts())
-        .map_err(|e| format!("{}: {e}", tr("container.xml lỗi", "Invalid container.xml")))?;
+        .map_err(|e| trf!("Invalid container.xml: {e}", "container.xml lỗi: {e}"))?;
     let opf_path = cdoc
         .descendants()
         .find(|n| n.tag_name().name() == "rootfile")
         .and_then(|n| n.attribute("full-path"))
-        .ok_or_else(|| tr("Không tìm thấy rootfile", "rootfile not found"))?
+        .ok_or_else(|| tr("rootfile not found", "Không tìm thấy rootfile"))?
         .to_string();
     let opf_dir = dir_of(&opf_path);
 
     // 2. OPF
     let opf = read_text(&mut zip, &opf_path)
-        .ok_or_else(|| tr("Không đọc được OPF", "Cannot read OPF"))?;
+        .ok_or_else(|| tr("Cannot read OPF", "Không đọc được OPF"))?;
     let odoc = roxmltree::Document::parse_with_options(&opf, xml_opts())
-        .map_err(|e| format!("{}: {e}", tr("OPF lỗi", "Invalid OPF")))?;
+        .map_err(|e| trf!("Invalid OPF: {e}", "OPF lỗi: {e}"))?;
 
     let mut title = String::new();
     let mut author = String::new();
@@ -153,7 +153,7 @@ pub fn parse(path: &str) -> Result<Book, String> {
         }
     }
 
-    // 3. Mục lục: ưu tiên nav (EPUB3), sau đó NCX (EPUB2)
+    // 3. Table of contents: nav (EPUB 3) first, then NCX (EPUB 2)
     let mut toc: Vec<TocEntry> = Vec::new();
     if let Some(nav) = manifest
         .values()
@@ -176,7 +176,7 @@ pub fn parse(path: &str) -> Result<Book, String> {
         }
     }
 
-    // Tiêu đề theo file, và các anchor dùng để tách chương bên trong 1 file
+    // Titles by file, and the anchors that split one file into chapters
     let mut file_title: HashMap<String, String> = HashMap::new();
     let mut anchors: HashMap<String, HashMap<String, String>> = HashMap::new();
     for (file, frag, t) in &toc {
@@ -194,7 +194,7 @@ pub fn parse(path: &str) -> Result<Book, String> {
         }
     }
 
-    // 4. Đọc từng file trong spine
+    // 4. Read each file of the spine
     let mut chapters: Vec<Chapter> = Vec::new();
     for idref in &spine {
         let Some(item) = manifest.get(idref) else {
@@ -215,24 +215,25 @@ pub fn parse(path: &str) -> Result<Book, String> {
         add_segments(&mut chapters, segments, file_title.get(&item.href).cloned());
     }
 
-    for (i, c) in chapters.iter_mut().enumerate() {
+    for (n, c) in (1..).zip(chapters.iter_mut()) {
         if c.title.trim().is_empty() {
-            c.title = format!("{} {}", tr("Phần", "Part"), i + 1);
+            c.title = trf!("Part {n}", "Phần {n}");
         }
     }
 
     if chapters.is_empty() {
         return Err(tr(
-            "Không tìm thấy nội dung chữ trong EPUB",
             "No text found in this EPUB",
-        ));
+            "Không tìm thấy nội dung chữ trong EPUB",
+        )
+        .into());
     }
 
     if title.is_empty() {
         title = std::path::Path::new(path)
             .file_stem()
             .map(|s| s.to_string_lossy().into_owned())
-            .unwrap_or_else(|| tr("Không tên", "Untitled"));
+            .unwrap_or_else(|| tr("Untitled", "Không tên").into());
     }
 
     Ok(Book {
@@ -245,7 +246,7 @@ pub fn parse(path: &str) -> Result<Book, String> {
     })
 }
 
-/// Thêm các đoạn đã tách vào danh sách chương; đoạn không có tiêu đề được nối vào chương trước.
+/// Adds the segments to the chapters; a segment without a title joins the chapter before it.
 pub(crate) fn add_segments(
     chapters: &mut Vec<Chapter>,
     segments: Vec<(Option<String>, Vec<Block>)>,
@@ -261,13 +262,13 @@ pub(crate) fn add_segments(
                 blocks
                     .iter()
                     .find(|b| b.k == "h")
-                    .map(|b| block_text(b))
+                    .map(block_text)
                     .filter(|t| t.chars().count() < 120)
             });
         match title {
             Some(t) => chapters.push(Chapter { title: t, blocks }),
             None => {
-                // File không có tiêu đề (ví dụ bị Calibre tách nhỏ) → nối vào chương trước
+                // A file without a title (Calibre cuts files into small ones, for example) joins the chapter before it
                 if let Some(prev) = chapters.last_mut() {
                     prev.blocks.extend(blocks);
                 } else {
@@ -313,7 +314,7 @@ fn parse_nav(html: &str, base: &str) -> Vec<TocEntry> {
                 return None;
             }
             let (file, frag) = split_frag(href);
-            Some((resolve(base, file), frag.map(|f| percent_decode(f)), text))
+            Some((resolve(base, file), frag.map(percent_decode), text))
         })
         .collect()
 }
@@ -341,7 +342,7 @@ fn parse_ncx(xml: &str, base: &str) -> Vec<TocEntry> {
         if let Some(src) = src {
             if !label.is_empty() {
                 let (file, frag) = split_frag(src);
-                out.push((resolve(base, file), frag.map(|f| percent_decode(f)), label));
+                out.push((resolve(base, file), frag.map(percent_decode), label));
             }
         }
     }
@@ -353,7 +354,7 @@ fn normalize_ws(s: &str) -> String {
 }
 
 // ---------------------------------------------------------------------------
-// Trích khối nội dung từ XHTML
+// Blocks of text out of XHTML
 
 #[derive(Clone, Copy, Default)]
 struct Style {
@@ -367,7 +368,7 @@ struct Walker<'a> {
     cur: Vec<Span>,
     kinds: Vec<(&'static str, Option<u8>)>,
     pre: usize,
-    /// tách đoạn tại <mbp:pagebreak> (MOBI)
+    /// split at <mbp:pagebreak> (MOBI)
     breaks: bool,
 }
 
@@ -436,7 +437,7 @@ impl<'a> Walker<'a> {
         let (k, l) = self.kind();
         let keep_ws = k == "pre";
         let mut out: Vec<Span> = Vec::new();
-        let mut prev_space = true; // bỏ khoảng trắng đầu khối
+        let mut prev_space = true; // no space at the start of a block
         for sp in spans {
             let mut t = String::with_capacity(sp.t.len());
             if keep_ws {
@@ -444,7 +445,7 @@ impl<'a> Walker<'a> {
             } else {
                 for ch in sp.t.chars() {
                     match ch {
-                        // dấu xuống dòng từ <br>
+                        // a line break from <br>
                         '\u{2028}' => {
                             while t.ends_with(' ') {
                                 t.pop();
@@ -473,7 +474,7 @@ impl<'a> Walker<'a> {
                 });
             }
         }
-        // bỏ khoảng trắng cuối khối
+        // no space at the end of a block
         while let Some(last) = out.last_mut() {
             let trimmed = last.t.trim_end().to_string();
             if trimmed.is_empty() {
@@ -489,7 +490,7 @@ impl<'a> Walker<'a> {
         if out.iter().all(|s| s.t.trim().is_empty()) {
             return;
         }
-        // tiêu đề không cần in đậm từng phần
+        // a heading is bold already, not in parts
         if k == "h" {
             for s in &mut out {
                 s.b = false;
@@ -559,7 +560,7 @@ impl<'a> Walker<'a> {
                         "blockquote" => Some(("q", None)),
                         n if BLOCK.contains(&n) => {
                             let (k, l) = self.kind();
-                            // p/div trong li/blockquote giữ loại của cha
+                            // p/div inside li/blockquote keep the kind of their parent
                             Some(if k == "h" { ("p", None) } else { (k, l) })
                         }
                         _ => None,
@@ -574,7 +575,7 @@ impl<'a> Walker<'a> {
                     "i" | "em" | "cite" | "var" | "dfn" => st.i = true,
                     _ => {}
                 }
-                // class kiểu "bold", "italic" hay gặp trong EPUB tự sinh
+                // classes such as "bold" and "italic" are common in generated EPUBs
                 if let Some(cls) = e.attr("class") {
                     let c = cls.to_ascii_lowercase();
                     if c.contains("bold") || c.contains("strong") {

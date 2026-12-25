@@ -1,15 +1,15 @@
-//! Đọc RTF: bộ phân tích tối giản lấy đoạn văn, đậm/nghiêng, tiêu đề (outline level).
+//! Reads RTF: a minimal parser for paragraphs, bold/italic and headings (outline level).
 
-use crate::i18n::t as tr;
 use crate::model::{Block, Book, Span};
 use crate::textbook::{self, heading_level, push};
+use crate::{lang::tr, trf};
 use std::collections::HashMap;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Dest {
     Text,
     Skip,
-    /// bỏ qua kể cả \title/\author bên trong (bản ANSI của \upr)
+    /// skip even the \title/\author inside (the ANSI copy of \upr)
     SkipAll,
     FontTable,
     Title,
@@ -157,7 +157,7 @@ impl Parser {
 
     fn word(&mut self, w: &str, n: Option<i32>) {
         self.flush_bytes();
-        let on = n.map_or(true, |v| v != 0);
+        let on = n != Some(0);
         if self.st.dest == Dest::FontTable {
             match w {
                 "f" => self.font_no = n.unwrap_or(0),
@@ -234,9 +234,9 @@ impl Parser {
 
 pub fn parse(path: &str) -> Result<Book, String> {
     let data = std::fs::read(path)
-        .map_err(|e| format!("{}: {e}", tr("Không mở được file", "Cannot open file")))?;
+        .map_err(|e| trf!("Cannot open file: {e}", "Không mở được file: {e}"))?;
     if !data.starts_with(b"{\\rtf") {
-        return Err(tr("Không phải file RTF hợp lệ", "Not a valid RTF file"));
+        return Err(tr("Not a valid RTF file", "Không phải file RTF hợp lệ").into());
     }
     let base = State {
         dest: Dest::Text,
@@ -259,7 +259,7 @@ pub fn parse(path: &str) -> Result<Book, String> {
         title: String::new(),
         author: String::new(),
     };
-    // \title và \author nằm trong {\info ...}: cho phép đi vào nhóm con dù info bị bỏ qua
+    // \title and \author are inside {\info ...}: go into its groups although info itself is skipped
     let mut in_info = 0usize;
     let mut upr: Option<usize> = None;
 
@@ -272,7 +272,7 @@ pub fn parse(path: &str) -> Result<Book, String> {
                 p.flush_bytes();
                 p.stack.push(p.st);
                 if upr == Some(p.stack.len() - 1) {
-                    // nhóm đầu tiên trong \upr là bản ANSI, bỏ qua
+                    // the first group in \upr is the ANSI copy, skip it
                     p.st.dest = Dest::SkipAll;
                     upr = None;
                 }
@@ -317,7 +317,7 @@ pub fn parse(path: &str) -> Result<Book, String> {
                         i += 1;
                     }
                     if p.skip_chars > 0 && word != "u" {
-                        // từ điều khiển trong phần thay thế của \u cũng tính là một ký tự
+                        // a control word in the replacement text of \u counts as one character too
                         p.skip_chars -= 1;
                         continue;
                     }
@@ -326,7 +326,7 @@ pub fn parse(path: &str) -> Result<Book, String> {
                         continue;
                     }
                     if word == "ud" {
-                        // {\*\ud ...}: dùng lại đích của nhóm \upr bên ngoài
+                        // {\*\ud ...}: takes over the destination of the \upr group around it
                         if let Some(parent) = p.stack.last() {
                             p.st.dest = parent.dest;
                         }
@@ -375,7 +375,7 @@ pub fn parse(path: &str) -> Result<Book, String> {
                             }
                         }
                         b'*' => {
-                            // đích "\*" không biết thì bỏ qua cả nhóm
+                            // an unknown "\*" destination: skip the whole group
                             p.st.dest = Dest::Skip;
                         }
                         b'\n' | b'\r' => {
@@ -400,7 +400,7 @@ pub fn parse(path: &str) -> Result<Book, String> {
             }
             b'\r' | b'\n' => i += 1,
             _ => {
-                // chuỗi ký tự thường
+                // a run of plain characters
                 let start = i;
                 while i < n && !matches!(data[i], b'\\' | b'{' | b'}' | b'\r' | b'\n') {
                     i += 1;
@@ -421,9 +421,10 @@ pub fn parse(path: &str) -> Result<Book, String> {
 
     if p.blocks.is_empty() {
         return Err(tr(
-            "Không tìm thấy nội dung chữ trong RTF",
             "No text found in this RTF",
-        ));
+            "Không tìm thấy nội dung chữ trong RTF",
+        )
+        .into());
     }
     let title = {
         let t = p.title.trim().to_string();

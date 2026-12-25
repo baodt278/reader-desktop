@@ -1,10 +1,10 @@
-//! Kiểm tra bộ đọc EPUB: cargo run --example dump -- <file.epub> [out.json]
+//! Try a reader on a file: cargo run --example dump -- <file.epub> [out.json]
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let t = std::time::Instant::now();
     let book = reader_lib::parse_book(&args[1]).expect("parse");
     eprintln!(
-        "{} — {} | {} chương | {:?}",
+        "{} — {} | {} chapters | {:?}",
         book.title,
         book.author,
         book.chapters.len(),
@@ -21,7 +21,7 @@ fn main() {
             })
             .sum();
         eprintln!(
-            "  {i:>3}. {} ({} khối, {} từ)",
+            "  {i:>3}. {} ({} blocks, {} words)",
             c.title,
             c.blocks.len(),
             words

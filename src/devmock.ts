@@ -1,9 +1,9 @@
-// Chỉ dùng khi chạy `npm run dev` trong trình duyệt thường (không có Tauri):
-// giả lập backend để xem giao diện. Không có mặt trong bản build.
+// Only for `npm run dev` in an ordinary browser (without Tauri): stands in for the Rust side,
+// to look at the interface. It is not in the built app.
 if (import.meta.env.DEV && !("__TAURI_INTERNALS__" in window)) {
   const { mockIPC, mockWindows } = await import("@tauri-apps/api/mocks");
   mockWindows("main");
-  // ?demo: dữ liệu mẫu cố định (sách trong docs/demo) để chụp ảnh màn hình; ?demo&theme=dark cho nền tối
+  // ?demo: fixed sample data (the book in docs/demo) for screenshots; ?demo&theme=dark for the dark theme
   const q = new URLSearchParams(location.search);
   const demo = q.has("demo");
   const mem = new Map<string, string>();
@@ -43,7 +43,7 @@ if (import.meta.env.DEV && !("__TAURI_INTERNALS__" in window)) {
   mockIPC(
     async (cmd, a: any) => {
       switch (cmd) {
-        // ?update: giả lập có bản mới; ?update=fail: giả lập bấm Huỷ ở hộp thoại mật khẩu
+        // ?update: pretend there is a new version; ?update=fail: pretend Cancel was pressed in the password dialog
         case "app_info": return "0.0.0-dev";
         case "check_update":
           return q.has("update") ? { version: "9.9.9", current: "0.0.0-dev", notes: "Bản thử", page: "", size: 4_200_000 } : null;

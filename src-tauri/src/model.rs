@@ -4,7 +4,7 @@ fn is_false(b: &bool) -> bool {
     !*b
 }
 
-/// Một đoạn chữ cùng kiểu (đậm / nghiêng).
+/// A run of text in one style (bold / italic).
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 pub struct Span {
     pub t: String,
@@ -14,7 +14,7 @@ pub struct Span {
     pub i: bool,
 }
 
-/// Một khối nội dung: h (tiêu đề), p (đoạn), li (mục danh sách), q (trích dẫn), pre (mã).
+/// A block of content: h (heading), p (paragraph), li (list item), q (quote), pre (code).
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Block {
     pub k: String,
@@ -55,7 +55,7 @@ pub struct LibEntry {
     pub added: u64,
     #[serde(default)]
     pub opened: u64,
-    /// Tiến độ đọc, do frontend quản lý.
+    /// How far the reader got. The page decides what is in it.
     #[serde(default)]
     pub progress: serde_json::Value,
 }

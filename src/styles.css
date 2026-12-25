@@ -130,7 +130,7 @@ kbd {
   position: relative;
 }
 #app > * { min-height: 0; }
-/* cố định cột: ẩn một cột không làm các cột khác bị dồn sang */
+/* fixed columns: hiding one does not push the others */
 #sidebar { grid-column: 1; grid-row: 1; }
 #main { grid-column: 2; grid-row: 1; }
 #panel { grid-column: 3; grid-row: 1; }
@@ -172,6 +172,7 @@ kbd {
 
 .sec-head { display: flex; align-items: center; gap: 4px; height: 30px; padding: 0 4px 0 10px; font-size: 12.5px; color: var(--muted); }
 .sec-head .ib { width: 26px; height: 26px; color: var(--muted); }
+.folder-head { margin-top: 12px; }
 
 .sess, .tree-dir {
   display: flex;
@@ -211,7 +212,7 @@ kbd {
 #scroller {
   flex: 1;
   overflow-y: auto;
-  /* tự bù vị trí khi nạp thêm chương phía trên (fillChapters), không để trình duyệt tự neo */
+  /* the page keeps the place itself when chapters are added above (fillChapters), so the browser must not anchor */
   overflow-anchor: none;
   min-height: 0;
   outline: none;
@@ -264,7 +265,7 @@ kbd {
   text-align: left;
 }
 
-/* các chương nối tiếp nhau trong vùng đọc */
+/* the chapters follow each other in the reading area */
 .chap { max-width: var(--read-w); margin: 0 auto; }
 .chap > .article { max-width: none; }
 .chap + .chap { border-top: 1px solid var(--border); margin-top: 48px; padding-top: 40px; }
@@ -313,7 +314,7 @@ kbd {
 }
 @keyframes shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
 
-/* ---------------------------------------------------------------- thanh dưới */
+/* ---------------------------------------------------------------- bottom bar */
 #bottom { padding: 0 24px 10px; flex-shrink: 0; }
 .composer {
   max-width: 770px;
@@ -349,11 +350,12 @@ kbd {
 .meter { width: 62px; height: 2px; background: var(--bar); border-radius: 1px; overflow: hidden; flex-shrink: 0; }
 .meter i { display: block; height: 100%; background: var(--bar-fill); width: 0; transition: width 0.2s; }
 
-/* ---------------------------------------------------------------- panel phải */
+/* ---------------------------------------------------------------- right panel */
 #panel { border-left: 1px solid var(--border); background: var(--bg-main); display: flex; flex-direction: column; min-width: 0; }
-/* hàng trên cùng để trống cho các nút cửa sổ (#winctl), tab nằm ngay bên dưới */
+/* the top row stays empty for the window buttons (#winctl), the tabs are right below it */
 .panel-drag { height: 44px; flex-shrink: 0; }
 .panel-head { height: 36px; display: flex; align-items: center; gap: 4px; padding: 0 10px; flex-shrink: 0; }
+.panel-grow { flex: 1; align-self: stretch; }
 .tabs { display: flex; gap: 2px; background: var(--hover); border-radius: 9px; padding: 2px; flex-shrink: 0; }
 .tabs button { padding: 4px 10px; border-radius: 7px; font-size: 13px; color: var(--muted); }
 .tabs button.on { background: var(--bg-main); color: var(--text); box-shadow: 0 1px 2px rgba(0, 0, 0, .08); }
@@ -367,13 +369,13 @@ kbd {
 .hit .where { font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hit .snip { color: var(--text-2); }
 
-/* ---------------------------------------------------------------- nút cửa sổ */
+/* ---------------------------------------------------------------- window buttons */
 #winctl { position: absolute; top: 0; right: 0; height: 44px; display: flex; align-items: center; gap: 2px; padding-right: 10px; z-index: 5; }
 #winctl .circle { width: 24px; height: 24px; border-radius: 50%; background: var(--hover); display: grid; place-items: center; color: var(--text-2); margin-left: 10px; }
 #winctl .circle:hover { background: var(--active); }
 #winctl .circle.x:hover { background: #e5484d; color: #fff; }
 
-/* ---------------------------------------------------------------- bảng cài đặt chữ */
+/* ---------------------------------------------------------------- text settings */
 #aa-pop {
   position: fixed;
   z-index: 50;
@@ -391,7 +393,7 @@ kbd {
 #aa-pop .seg:hover, #update .seg:hover { background: var(--hover); }
 #aa-pop .seg.on, #update .seg.on { background: var(--text); color: var(--bg-main); border-color: var(--text); }
 
-/* thẻ "Có bản mới" ở cuối cột trái */
+/* the "new version" card at the end of the left column */
 #update { margin: 8px 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg-main); font-size: 13px; display: flex; flex-direction: column; gap: 6px; flex-shrink: 0; }
 #update[hidden] { display: none; }
 #update .up-head { display: flex; align-items: center; gap: 8px; }
@@ -416,7 +418,7 @@ kbd {
 #aa-pop .reset { margin-top: 6px; font-size: 12.5px; color: var(--muted); padding: 4px 0; }
 #aa-pop .reset:hover { color: var(--text); }
 
-/* ---------------------------------------------------------------- khác */
+/* ---------------------------------------------------------------- other */
 #toast {
   position: fixed;
   left: 50%;
@@ -450,7 +452,7 @@ kbd {
 }
 
 /* ---------------------------------------------------------------- macOS */
-/* Mac dùng nút cửa sổ gốc (đèn giao thông, titleBarStyle "Overlay"): bỏ nút tự vẽ, chừa chỗ bên trái */
+/* macOS has its own window buttons (traffic lights, titleBarStyle "Overlay"): no drawn ones, leave room on the left */
 .mac #winctl { display: none; }
 .mac .panel-drag { display: none; }
 .mac .side-top { padding-left: 78px; }

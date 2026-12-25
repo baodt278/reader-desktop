@@ -1,7 +1,7 @@
-use crate::i18n::t as tr;
+use lang::tr;
 pub mod epub;
 mod fb2;
-mod i18n;
+mod lang;
 mod mobi;
 pub mod model;
 mod rtf;
@@ -63,7 +63,7 @@ fn write_atomic(path: &PathBuf, data: &[u8]) -> Result<(), String> {
     fs::rename(&tmp, path).map_err(err)
 }
 
-/// FNV-1a 64 bit, ổn định giữa các lần chạy.
+/// FNV-1a 64 bit: gives the same id every time the app runs.
 fn book_id(path: &str) -> String {
     let mut h: u64 = 0xcbf29ce484222325;
     for b in path.as_bytes() {
@@ -104,7 +104,7 @@ fn store_book(store: &Store, mut book: Book) -> Result<Book, String> {
     Ok(book)
 }
 
-/// Đọc sách theo phần mở rộng (mọi định dạng trừ PDF, PDF do frontend xử lý).
+/// Reads a book by the ending of its name (every format but PDF, which the page reads itself).
 pub fn parse_book(path: &str) -> Result<Book, String> {
     let low = path.to_lowercase();
     let ext = low.rsplit('.').next().unwrap_or("");
@@ -115,7 +115,7 @@ pub fn parse_book(path: &str) -> Result<Book, String> {
         "mobi" | "prc" | "azw" => mobi::parse(path),
         "txt" => txt::parse(path),
         "rtf" => rtf::parse(path),
-        _ => Err(tr("Định dạng chưa hỗ trợ", "Unsupported format")),
+        _ => Err(tr("Unsupported format", "Định dạng chưa hỗ trợ").into()),
     }
 }
 
@@ -123,8 +123,9 @@ pub fn parse_book(path: &str) -> Result<Book, String> {
 async fn import_book(path: String, store: State<'_, Store>) -> Result<Book, String> {
     let p = path.clone();
     let book = tauri::async_runtime::spawn_blocking(move || {
-        std::panic::catch_unwind(|| parse_book(&p))
-            .unwrap_or_else(|_| Err(tr("File lỗi khi phân tích", "Failed to parse the file")))
+        std::panic::catch_unwind(|| parse_book(&p)).unwrap_or_else(|_| {
+            Err(tr("Failed to parse the file", "File lỗi khi phân tích").into())
+        })
     })
     .await
     .map_err(err)??;
@@ -146,13 +147,13 @@ fn find_book(path: String, store: State<'_, Store>) -> Option<String> {
 fn read_file(path: String) -> Result<Response, String> {
     fs::read(&path)
         .map(Response::new)
-        .map_err(|e| format!("{} {path}: {e}", tr("Không đọc được", "Cannot read")))
+        .map_err(|e| trf!("Cannot read {path}: {e}", "Không đọc được {path}: {e}"))
 }
 
 #[tauri::command]
 fn library(store: State<'_, Store>) -> Vec<LibEntry> {
     let mut lib = store.read_library();
-    lib.sort_by(|a, b| b.opened.cmp(&a.opened));
+    lib.sort_by_key(|e| std::cmp::Reverse(e.opened));
     lib
 }
 
@@ -160,8 +161,8 @@ fn library(store: State<'_, Store>) -> Vec<LibEntry> {
 fn load_book(id: String, store: State<'_, Store>) -> Result<Book, String> {
     let data = fs::read(store.book_path(&id)).map_err(|_| {
         tr(
-            "Sách không còn trong thư viện",
             "Book is no longer in the library",
+            "Sách không còn trong thư viện",
         )
     })?;
     let book: Book = serde_json::from_slice(&data).map_err(err)?;
@@ -221,7 +222,7 @@ fn save_settings(settings: serde_json::Value, store: State<'_, Store>) -> Result
     )
 }
 
-/// Danh sách phông đã cài trên máy.
+/// The fonts installed on this computer.
 #[tauri::command]
 async fn list_fonts() -> Vec<String> {
     tauri::async_runtime::spawn_blocking(|| {
@@ -235,7 +236,7 @@ async fn list_fonts() -> Vec<String> {
     .unwrap_or_default()
 }
 
-/// Linux: hỏi fontconfig (tên họ phông đúng như WebKitGTK dùng).
+/// Linux: ask fontconfig, whose family names are the ones WebKitGTK uses.
 #[cfg(target_os = "linux")]
 fn system_font_families() -> Vec<String> {
     let out = std::process::Command::new("fc-list")
@@ -249,7 +250,7 @@ fn system_font_families() -> Vec<String> {
         .collect()
 }
 
-/// macOS / Windows: đọc thư mục phông của hệ thống.
+/// macOS / Windows: read the font folders of the system.
 #[cfg(not(target_os = "linux"))]
 fn system_font_families() -> Vec<String> {
     let mut db = fontdb::Database::new();
@@ -259,8 +260,8 @@ fn system_font_families() -> Vec<String> {
         .collect()
 }
 
-/// WebKitGTK lấy hinting theo GNOME (thường là "medium"), làm nét chữ cứng.
-/// Đặt "slight" cho riêng app, giống cách Chromium/Electron hiển thị.
+/// WebKitGTK takes its hinting from GNOME (usually "medium"), which makes the strokes hard.
+/// Use "slight" for this app only, the way Chromium and Electron draw text.
 #[cfg(target_os = "linux")]
 fn soften_fonts() {
     use gtk::prelude::*;
@@ -271,7 +272,7 @@ fn soften_fonts() {
     }
 }
 
-/// Thư mục sách mặc định: Documents (theo hệ điều hành), không có thì thư mục nhà.
+/// Where books are looked for at first: Documents of this system, or the home folder when there is none.
 #[tauri::command]
 fn default_dir(app: AppHandle) -> String {
     let p = app.path();
@@ -288,9 +289,9 @@ fn default_dir(app: AppHandle) -> String {
 async fn scan_dir(path: String) -> Result<scan::DirNode, String> {
     let p = PathBuf::from(&path);
     if !p.is_dir() {
-        return Err(format!(
-            "{} {path}",
-            tr("Không mở được thư mục", "Cannot open folder")
+        return Err(trf!(
+            "Cannot open folder {path}",
+            "Không mở được thư mục {path}"
         ));
     }
     tauri::async_runtime::spawn_blocking(move || scan::scan(&p))
@@ -302,7 +303,7 @@ fn app_version(app: &AppHandle) -> String {
     app.package_info().version.to_string()
 }
 
-/// Bản mới trên GitHub Releases (None nếu đang dùng bản mới nhất).
+/// The newer version on GitHub Releases, None when this is the newest.
 #[tauri::command]
 async fn check_update(app: AppHandle) -> Result<Option<update::UpdateInfo>, String> {
     let v = app_version(&app);
@@ -311,7 +312,7 @@ async fn check_update(app: AppHandle) -> Result<Option<update::UpdateInfo>, Stri
         .map_err(err)?
 }
 
-/// Tải bản mới, đối chiếu SHA-256 rồi cài (cách cài tuỳ hệ điều hành, xem update.rs).
+/// Downloads the new version, checks its SHA-256 and installs it (how depends on the system, see update.rs).
 #[tauri::command]
 async fn apply_update(app: AppHandle) -> Result<update::Applied, String> {
     let v = app_version(&app);
@@ -337,7 +338,7 @@ fn exit_app(app: AppHandle) {
 
 #[tauri::command]
 fn set_lang(lang: String) {
-    i18n::set(&lang);
+    lang::set(&lang);
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -378,4 +379,16 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running app");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The ids are file names on people's computers: another id would lose their reading position.
+    #[test]
+    fn the_id_of_a_path_never_changes() {
+        assert_eq!(book_id(""), "cbf29ce484222325");
+        assert_eq!(book_id("a"), "af63dc4c8601ec8c");
+    }
 }
